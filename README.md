@@ -4,8 +4,8 @@ Live lyrics for Spotify, floating over your editor, your browser or anything els
 Free and open source: no ads, no tracking, nothing to
 buy.
 
-**[Download for Windows](https://github.com/AHSharan/Spotify-lyrics-overlay/releases/latest)**,
-open it, play a song. No account or setup needed.
+**[Download for Windows or Mac](https://github.com/AHSharan/Spotify-lyrics-overlay/releases/latest)**,
+open it, play a song. No account needed. The Mac version is new and in beta.
 
 ![The overlay following a song line by line, jumping to a clicked line, changing colour with the next song, and in compact mode](docs/demo.gif)
 
@@ -19,19 +19,33 @@ open it, play a song. No account or setup needed.
 
 ## Install
 
-1. Download the installer from
-   [Releases](https://github.com/AHSharan/Spotify-lyrics-overlay/releases/latest)
-   and open it. It installs for your user only and starts by itself.
+Both downloads are under
+[Releases](https://github.com/AHSharan/Spotify-lyrics-overlay/releases/latest).
+Neither is signed with a paid certificate, so your system warns you the first time.
+If you would rather not click past that, [run it from source](#run-from-source).
+
+### Windows
+
+1. Open the `.exe`. It installs for your user only and starts by itself. If Windows
+   warns about an unknown publisher, choose **More info → Run anyway**.
 2. Play something in the Spotify desktop app.
 
-Windows may warn about an unknown publisher, because the installer is not signed:
-**More info → Run anyway**. If you would rather not, [run it from
-source](#run-from-source).
+### Mac (beta)
+
+1. Open the `.dmg` and drag the app into **Applications**. It runs on Apple silicon
+   and Intel.
+2. Open the app. macOS will block it the first time: go to **System Settings →
+   Privacy & Security**, scroll down and choose **Open Anyway**.
+3. Play something in the Spotify desktop app, and choose **Allow** when macOS asks
+   whether the overlay may control Spotify. That is how it sees the current song.
+
+The overlay has no Dock icon; close it with its ×. If something is off, please open an
+[issue](https://github.com/AHSharan/Spotify-lyrics-overlay/issues) with your macOS version.
 
 ### Connect Spotify (optional, better)
 
-Without an account, the overlay reads what the Spotify app on this PC is playing
-from Windows. Connected, it also follows your phone, the web player and podcasts.
+Without an account, the overlay sees what the Spotify app on this computer is
+playing. Connected, it also follows your phone, the web player and podcasts.
 
 Spotify makes everyone bring their own Client ID for this, which takes a couple of
 minutes, once:
@@ -58,11 +72,11 @@ minutes, once:
 | Previous, play/pause, next | Control Spotify |
 | Sliders button | Open settings; click anywhere outside them, or press <kbd>Esc</kbd>, to close |
 | × | Close |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Toggle click-through, so clicks pass to whatever is underneath; the lock button also turns it off |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> (<kbd>⌘</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> on a Mac) | Toggle click-through, so clicks pass to whatever is underneath; the lock button also turns it off |
 
 The buttons appear when the pointer is over the overlay. With a connected account,
 Spotify only accepts jumping, pausing and skipping from Premium users; the overlay
-then tries the Spotify app on this PC instead.
+then tries the Spotify app on this computer instead.
 
 ## Settings
 
@@ -95,7 +109,7 @@ Electron process, so there is no second terminal.
 `npm test` runs the unit tests. To skip pasting a Client ID while developing, copy
 `.env.example` to `.env` and set `SPOTIPY_CLIENT_ID`.
 
-Building the Windows installer is covered in [BUILDING.md](BUILDING.md).
+Building the Windows and Mac downloads is covered in [BUILDING.md](BUILDING.md).
 
 ## Known limitations
 
@@ -117,37 +131,44 @@ logins did not ask for. The overlay offers to connect again when it is needed.
 often missing. The overlay collapses to its slim bar when a track comes back
 empty.
 
-**Windows only, for now.** Reading from the Spotify app uses Windows' own media
-controls. With a connected account the rest should work on macOS and Linux, but
-that is untested, so no builds are published.
+**The Mac version is in beta.** Every build is opened on a Mac automatically, but it
+has had little use with real music so far.
+
+**No Linux download.** With a connected account it should work from source, but that
+is untested.
 
 ## How it works
 
 Electron main process starts an Express server on `127.0.0.1:8888` (falling
 back to 8889 or 8890 if that port is busy), then opens the overlay window. The
-server gets the current song from a connected Spotify account (PKCE OAuth), or from
-Windows through a small PowerShell script when there is none, and looks up lyrics on
-LRCLIB, then Lyrics.ovh, caching them to disk. What each of them receives is in
+server gets the current song from a connected Spotify account (PKCE OAuth). When there
+is none, a small script asks this computer instead: PowerShell on Windows, `osascript`
+on a Mac. It looks up lyrics on LRCLIB, then Lyrics.ovh, caching them to disk. What each of them receives is in
 [PRIVACY.md](PRIVACY.md).
 
 Your Client ID, refresh token, window position, and cached lyrics all live in
-your user data folder — `%APPDATA%\electron-spotify-lyrics` on Windows — never
-in the install directory or the repo.
+your user data folder, never in the install directory or the repo:
+`%APPDATA%\electron-spotify-lyrics` on Windows,
+`~/Library/Application Support/electron-spotify-lyrics` on a Mac.
 
 ```
-├── main.js           # Electron main process, window, IPC
-├── preload.js        # contextBridge: API port, layout, dragging, click-through
-├── server.js         # Express: PKCE auth, playback, controls, lyrics cache
-├── media.js          # Backup source: what Windows says Spotify is playing
-├── media.ps1         # The script media.js runs to ask Windows
-├── lyrics.js         # Lyrics lookup and timestamp parsing
-├── renderer.html     # UI markup
-├── renderer.js       # Polling, lyric sync, settings, first-run setup
-├── styles.css        # Styles
-├── test/             # Unit tests
-├── PRIVACY.md        # What leaves your computer
-├── docs/             # README pictures
-└── build/            # Icon resources for electron-builder
+├── src/
+│   ├── main.js              # Electron main process, window, IPC
+│   ├── preload.js           # contextBridge: API port, layout, dragging, click-through
+│   ├── server.js            # Express: PKCE auth, playback, controls, lyrics cache
+│   ├── lyrics.js            # Lyrics lookup and timestamp parsing
+│   ├── media/
+│   │   ├── index.js         # What Spotify plays on this computer, same for both systems
+│   │   ├── windows.ps1      # Asks Windows
+│   │   └── mac.js           # Asks the Spotify app on a Mac
+│   ├── renderer.html        # UI markup
+│   ├── renderer.js          # Polling, lyric sync, settings, first-run setup
+│   └── styles.css           # Styles
+├── test/                    # Unit tests, and a check that opens the built Mac app
+├── build/                   # Icons
+├── docs/                    # README pictures
+├── electron-builder.yml     # How the two downloads are made
+└── .github/workflows/       # Tests and builds both, and publishes releases
 ```
 
 ## Contributing

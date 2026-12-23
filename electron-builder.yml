@@ -6,6 +6,8 @@ directories:
   output: dist
   buildResources: build
 
+# Only these are packed. Do not add a `files` list under win or mac: one that only
+# leaves things out makes electron-builder pack the whole folder, logins included.
 files:
   - src/**
   - package.json
@@ -20,8 +22,6 @@ win:
   icon: build/icon.ico
   signExecutable: false
   artifactName: Spotify-Lyrics-Overlay-Windows-${version}.${ext}
-  files:
-    - '!src/media/mac.js'
 
 nsis:
   oneClick: true
@@ -44,5 +44,3 @@ mac:
   extendInfo:
     LSUIElement: true # an overlay needs no Dock icon
     NSAppleEventsUsageDescription: This lets the overlay see which song Spotify is playing, and pause or skip it.
-  files:
-    - '!src/media/windows.ps1'

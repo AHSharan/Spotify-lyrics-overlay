@@ -10,14 +10,17 @@ ads. Its developer never receives anything about you or what you play.
 | [LRCLIB](https://lrclib.net) | Song title, artist and length | A song starts and its lyrics are not saved yet |
 | [Lyrics.ovh](https://lyrics.ovh) | Song title and artist | LRCLIB has no lyrics for it |
 | Spotify | Your sign-in, requests for the current song and its cover, and the buttons you press | Only if you connect an account |
+| Spotify's image server | A request for the current cover | On a Mac, also without an account |
 
 As with any website, these services also see your IP address.
 
 ## What stays on your computer
 
 Your Client ID, Spotify sign-in, window position and saved lyrics are kept in
-`%APPDATA%\electron-spotify-lyrics`. Without a connected account, the current song
-is read from Windows and no Spotify sign-in is involved.
+`%APPDATA%\electron-spotify-lyrics` on Windows, or
+`~/Library/Application Support/electron-spotify-lyrics` on a Mac. Without a connected
+account, the current song is read from Windows, or from the Spotify app on a Mac, and
+no Spotify sign-in is involved.
 
 ## Disconnecting and deleting
 

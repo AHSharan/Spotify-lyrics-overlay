@@ -326,7 +326,7 @@ function buildApp() {
 
     const refused = await commandOnline(method, action);
     if (!refused) return res.json({ ok: true });
-    // The app on this PC may still allow what the account's permissions do not.
+    // The app on this computer may still allow what the account's permissions do not.
     if (await media.command(name, position)) return res.json({ ok: true });
     res.status(refused === 'login' ? 403 : 502).json({ reason: refused });
   }
