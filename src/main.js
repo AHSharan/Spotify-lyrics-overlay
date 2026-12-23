@@ -150,7 +150,7 @@ function createWindow(port) {
     })
   );
 
-  mainWindow.loadFile('renderer.html');
+  mainWindow.loadFile(path.join(__dirname, 'renderer.html'));
   stayPinned();
 
   mainWindow.on('blur', endDrag);

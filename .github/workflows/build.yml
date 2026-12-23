@@ -40,6 +40,8 @@ jobs:
         env:
           # No signing certificates, so stop electron-builder looking for them.
           CSC_IDENTITY_AUTO_DISCOVERY: false
+          # The Mac app is signed without a certificate, so pull requests can do it too.
+          CSC_FOR_PULL_REQUEST: true
 
       - name: Open the Mac app
         if: matrix.name == 'Mac'

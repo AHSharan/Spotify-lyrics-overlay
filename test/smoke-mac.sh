@@ -29,6 +29,7 @@ pgrep -fl 'mac.js watch'
 
 sleep 3
 screencapture -x dist/smoke-mac.png || true
+if grep -E 'Failed to load|Server failed to start' "$work/log"; then exit 1; fi
 
 kill $pid
 sleep 2
