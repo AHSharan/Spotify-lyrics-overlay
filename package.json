@@ -1,7 +1,7 @@
 {
   "name": "electron-spotify-lyrics",
-  "version": "1.2.0",
-  "description": "Desktop overlay (Electron) showing Spotify now-playing + time-synced lyrics",
+  "version": "1.2.1",
+  "description": "Live, timed lyrics for Spotify, floating over everything else",
   "main": "main.js",
   "engines": {
     "node": ">=18"

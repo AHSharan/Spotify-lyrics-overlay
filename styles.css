@@ -200,6 +200,14 @@ body {
 #title { font-size: 14px; font-weight: 650; letter-spacing: -0.005em; }
 #subtitle { font-size: 12px; color: var(--text-2); }
 
+.has-song .cover { cursor: pointer; }
+.has-song .cover:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Marks where the song's name and cover come from. 21px is the smallest Spotify allows.
+   The buttons take its place while the pointer is here. */
+.icon.brand { display: none; flex: none; width: 21px; height: 21px; margin-right: -6px; color: var(--text); }
+.overlay.has-song:not(.all-buttons, :hover):not(:has(.controls :focus-visible)) .icon.brand { display: block; }
+
 /* The title has the whole row until the pointer arrives. */
 .controls { display: flex; flex: none; margin-right: -5px; }
 
@@ -356,6 +364,9 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .overlay[data-layout="compact"] .times > span { display: none; }
 .overlay[data-layout="compact"] .times { position: absolute; right: 54px; bottom: 18px; margin: 0; }
 .overlay[data-layout="compact"]:not(:has(.timeline[hidden])) .track { margin-right: 104px; }
+
+/* The unseen buttons keep their room here, so the logo sits on top of it. */
+.overlay[data-layout="compact"] .icon.brand { position: absolute; right: 18px; margin: 0; }
 
 /* The bar's buttons sit side by side here, so none may move when the others appear. */
 .overlay[data-layout="compact"]:not(.all-buttons, :hover) .controls:not(:focus-within) .icon-btn:not([hidden]) {

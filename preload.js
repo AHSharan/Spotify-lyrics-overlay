@@ -32,6 +32,10 @@ contextBridge.exposeInMainWorld('overlay', {
   openDashboard: function () {
     return ipcRenderer.invoke('open-dashboard');
   },
+  // Main builds the address from these, for the same reason.
+  openSong: function (song) {
+    return ipcRenderer.invoke('open-song', song);
+  },
   onClickThroughChanged: function (callback) {
     ipcRenderer.on('click-through-changed', function (_event, enabled) {
       callback(enabled);

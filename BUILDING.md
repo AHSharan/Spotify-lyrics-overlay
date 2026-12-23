@@ -73,9 +73,9 @@ the real thing:
 
 1. Run `dist/Spotify Lyrics Overlay Setup <version>.exe`.
 2. Launch the installed app from the Start menu.
-3. The first-run screen should ask for a Client ID — that confirms the app is
-   reading and writing `userData` rather than the install folder.
-4. Log in, play a song, confirm lyrics appear.
+3. Play a song in the Spotify app and confirm lyrics appear without connecting.
+4. Connect an account, close the app and open it again. Staying connected confirms
+   it reads and writes `userData` rather than the install folder.
 
 If the app opens but the window is blank, the server failed to start; it will
 normally say why in the window itself.

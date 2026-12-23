@@ -384,6 +384,30 @@
     setTint(NO_TINT);
   });
 
+  // Spotify asks for a way back to the song wherever its name and cover are shown.
+  let songLink = null;
+  const openSongEl = byId('openSong');
+
+  function setSongLink(song) {
+    songLink = song;
+    if (song) {
+      openSongEl.setAttribute('role', 'link');
+      openSongEl.tabIndex = 0;
+      openSongEl.title = 'Open in Spotify';
+      openSongEl.setAttribute('aria-label', 'Open in Spotify');
+    } else {
+      ['role', 'tabindex', 'title', 'aria-label'].forEach(function (name) { openSongEl.removeAttribute(name); });
+    }
+    overlayEl.classList.toggle('has-song', Boolean(song));
+  }
+
+  openSongEl.addEventListener('click', function () {
+    if (songLink) window.overlay.openSong(songLink);
+  });
+  openSongEl.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') openSongEl.click();
+  });
+
   function setCover(url) {
     if (url === (coverEl.getAttribute('src') || null)) return;
     if (url) {
@@ -892,6 +916,7 @@
     lyricsLines = [];
     timelineEl.hidden = true;
     setCover(null);
+    setSongLink(null);
     stopAutoScroll();
     paintStatus();
   }
@@ -1025,6 +1050,7 @@
           ? 'Podcast' + (item.show ? ' · ' + item.show.name : '')
           : item.artists.map(function (a) { return a.name; }).join(', ')
       );
+      setSongLink({ id: item.id || '', type: item.type, search: [item.name].concat(isEpisode ? [] : item.artists[0].name).join(' ') });
       totalEl.textContent = clock(songDuration);
       timelineEl.hidden = !songDuration;
       if (isEpisode) showEpisode(key);

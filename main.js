@@ -352,6 +352,14 @@ app.whenReady().then(async function () {
     shell.openExternal('https://developer.spotify.com/dashboard');
   });
 
+  ipcMain.handle('open-song', function (_event, song) {
+    if (/^[A-Za-z0-9]{22}$/.test(song.id) && ['track', 'episode'].includes(song.type)) {
+      return shell.openExternal('https://open.spotify.com/' + song.type + '/' + song.id);
+    }
+    // Windows does not say which song it is, so look it up in the Spotify app.
+    return shell.openExternal('spotify:search:' + encodeURIComponent(String(song.search).slice(0, 200)));
+  });
+
   globalShortcut.register('CommandOrControl+Shift+L', function () {
     setClickThrough(!clickThrough);
   });

@@ -1,7 +1,7 @@
 # Spotify Lyrics Overlay
 
-Live lyrics for whatever Spotify is playing, floating over your editor, your
-browser or anything else. Free and open source: no ads, no tracking, nothing to
+Live lyrics for Spotify, floating over your editor, your browser or anything else.
+Free and open source: no ads, no tracking, nothing to
 buy.
 
 **[Download for Windows](https://github.com/AHSharan/Spotify-lyrics-overlay/releases/latest)**,
@@ -50,6 +50,7 @@ minutes, once:
 | --- | --- |
 | Click a lyric line | Jump the song to that line |
 | Right-click a lyric line | Mark it as the one being sung, if the lyrics are out of step |
+| Click the cover | Open the song in Spotify |
 | Drag the progress bar | Jump anywhere in the song |
 | Scroll the lyrics | Read ahead; they return to the song after 4 seconds |
 | Drag the left or right side in Compact | Make it wider or narrower; the width is remembered |
@@ -124,8 +125,9 @@ that is untested, so no builds are published.
 Electron main process starts an Express server on `127.0.0.1:8888` (falling
 back to 8889 or 8890 if that port is busy), then opens the overlay window. The
 server gets the current song from a connected Spotify account (PKCE OAuth), or from
-Windows through a small PowerShell script when there is none, and looks up lyrics on LRCLIB, then Lyrics.ovh, caching them to disk. Those two
-services receive the song title and artist, and LRCLIB also the song length.
+Windows through a small PowerShell script when there is none, and looks up lyrics on
+LRCLIB, then Lyrics.ovh, caching them to disk. What each of them receives is in
+[PRIVACY.md](PRIVACY.md).
 
 Your Client ID, refresh token, window position, and cached lyrics all live in
 your user data folder — `%APPDATA%\electron-spotify-lyrics` on Windows — never
@@ -142,6 +144,7 @@ in the install directory or the repo.
 ├── renderer.js       # Polling, lyric sync, settings, first-run setup
 ├── styles.css        # Styles
 ├── test/             # Unit tests
+├── PRIVACY.md        # What leaves your computer
 ├── docs/             # README pictures
 └── build/            # Icon resources for electron-builder
 ```
@@ -156,5 +159,6 @@ MIT — see [LICENSE](LICENSE).
 
 ## Acknowledgments
 
-Not affiliated with Spotify. Spotify Web API for playback data, [LRCLIB](https://lrclib.net) for timed lyrics
-and [Lyrics.ovh](https://lyrics.ovh) for plain ones.
+Not made, endorsed or supported by Spotify; its name and logo belong to Spotify AB.
+Song details and covers come from Spotify, timed lyrics from
+[LRCLIB](https://lrclib.net), and plain ones from [Lyrics.ovh](https://lyrics.ovh).
