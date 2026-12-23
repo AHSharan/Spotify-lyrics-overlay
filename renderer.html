@@ -5,7 +5,7 @@
   <!-- The server port may fall back to 8889/8890, so the loopback origin is wildcarded by port.
        i.scdn.co is where Spotify serves album covers. -->
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; connect-src 'self' http://127.0.0.1:*; img-src 'self' https://i.scdn.co; script-src 'self'; style-src 'self';">
+        content="default-src 'self'; connect-src 'self' http://127.0.0.1:*; img-src 'self' https://i.scdn.co http://127.0.0.1:*; script-src 'self'; style-src 'self';">
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Lyrics Overlay</title>
   <link rel="stylesheet" href="styles.css">
@@ -57,7 +57,7 @@
 
     <div id="lyrics" class="lyrics"></div>
 
-    <div id="notice" class="notice" role="status" hidden><span id="noticeText"></span><button id="noticeBtn" class="main-btn" hidden>Log In</button></div>
+    <div id="notice" class="notice" role="status" hidden><span id="noticeText"></span><button id="noticeBtn" class="main-btn" hidden>Connect</button></div>
 
     <section id="settings" class="panel" aria-label="Settings" hidden>
       <div class="row" role="radiogroup" aria-label="Layout">
@@ -105,17 +105,19 @@
       <div class="row">
         <span class="row-name" id="account" role="status">Spotify</span>
         <button id="refreshBtn" class="text-btn">Refresh</button>
-        <button id="accountBtn" class="text-btn">Log Out</button>
+        <button id="accountBtn" class="text-btn">Disconnect</button>
       </div>
       <p class="hint">Click a line to jump there. Out of step? Right‑click the line being sung.</p>
     </section>
 
-    <!-- First run: no Client ID stored yet. -->
-    <section id="setup" class="panel" aria-label="One-time setup" hidden>
+    <!-- The overlay works without this; connecting makes it follow every device. -->
+    <section id="setup" class="panel" aria-label="Connect your Spotify account" hidden>
+      <p id="setupWhy" class="hint">Follows your phone, web player and podcasts too. Needs a free Client ID from Spotify, once.</p>
       <label for="clientIdInput">Spotify Client ID</label>
       <input id="clientIdInput" type="text" placeholder="32 letters and numbers…" autocomplete="off" spellcheck="false" aria-describedby="setupError">
       <p id="setupError" class="error" role="alert"></p>
-      <button id="saveClientIdBtn" class="main-btn">Save Client ID</button>
+      <button id="saveClientIdBtn" class="main-btn">Save and Connect</button>
+      <button id="skipSetupBtn" class="text-btn">Not Now</button>
       <p class="hint">
         Create an app at <a href="#" id="dashboardLink">developer.spotify.com/dashboard</a>
         and add this exact Redirect URI:

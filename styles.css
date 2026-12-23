@@ -8,7 +8,7 @@
   --chroma: 0;      /* how colourful the panel is, 0 to about 0.08 */
   --panel-alpha: 0.98;
   --lyric-size: 18px;
-  transition: --hue 0.9s ease, --chroma 0.9s ease; /* songs melt into each other */
+  transition: --hue 0.5s ease, --chroma 0.5s ease; /* songs melt into each other */
 }
 
 /* The panel is lit from the top corner: three steps of one colour. */
@@ -90,7 +90,7 @@ body {
      backdrop-filter over a transparent window composites as solid black. */
   border: 1px solid var(--edge);
   border-radius: 18px;
-  transition: height 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: height 0.19s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* The surface is its own layer, so it can fade without fading the text. In the
@@ -103,7 +103,7 @@ body {
   background: var(--panel);
   border-radius: 17px;
   opacity: var(--panel-alpha);
-  transition: opacity 0.3s ease;
+  transition: opacity 0.16s ease;
 }
 
 .backdrop img { display: none; }
@@ -126,7 +126,7 @@ body {
   background: linear-gradient(oklch(var(--low) / 0.38), oklch(var(--low) / 0.74));
 }
 
-/* main.js sizes the window to match each view (HEIGHTS, COMPACT_WIDTH). */
+/* main.js sizes the window to match each view (HEIGHTS, windowWidth). */
 .overlay[data-view="bar"] { height: 70px; }
 .overlay[data-view="bar"][data-layout="full"] .timeline { visibility: hidden; }
 
@@ -138,6 +138,24 @@ body {
 /* Anywhere that is not a control moves the window. */
 .overlay { cursor: grab; }
 .overlay.moving, .overlay.moving * { cursor: grabbing !important; }
+.overlay:is(.at-edge, .resizing), .overlay:is(.at-edge, .resizing) * { cursor: ew-resize !important; }
+
+/* Marks the sides of the bar as something to pull. */
+.overlay[data-layout="compact"]::after {
+  position: absolute;
+  right: 4px;
+  bottom: 23px;
+  width: 3px;
+  height: 24px;
+  content: '';
+  background: var(--text-2);
+  border-radius: 2px;
+  opacity: 0;
+  transition: opacity 0.1s ease;
+  pointer-events: none;
+}
+.overlay[data-layout="compact"]:hover::after { opacity: 0.4; }
+.overlay[data-layout="compact"]:is(.at-edge, .resizing)::after { opacity: 1; }
 
 /* ---- header ---- */
 
@@ -210,7 +228,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   height: 27px;
   color: var(--text-2);
   border-radius: 8px;
-  transition: background-color 0.15s, color 0.15s;
+  transition: background-color 0.1s, color 0.1s;
 }
 
 .icon-btn:hover { color: var(--text); background: var(--fill); }
@@ -221,7 +239,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   padding: 7px 14px;
   font-weight: 600;
   border-radius: 9px;
-  transition: background-color 0.15s, filter 0.15s;
+  transition: background-color 0.1s, filter 0.1s;
 }
 
 .main-btn { color: var(--panel-opaque); background: var(--accent); }
@@ -261,9 +279,9 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .transport { display: flex; align-items: center; gap: 6px; }
 .icon.solid { fill: currentColor; stroke: none; }
 .icon.flip { transform: scaleX(-1); }
-.transport .icon-btn { width: 30px; height: 30px; color: var(--text); border-radius: 50%; transition: background-color 0.15s, transform 0.35s cubic-bezier(0.34, 1.8, 0.5, 1); }
+.transport .icon-btn { width: 30px; height: 30px; color: var(--text); border-radius: 50%; transition: background-color 0.1s, transform 0.22s cubic-bezier(0.34, 1.6, 0.5, 1); }
 .transport .icon-btn:hover { transform: scale(1.1); }
-.transport .icon-btn:active { transform: scale(0.88); transition-duration: 0.15s, 0.08s; }
+.transport .icon-btn:active { transform: scale(0.88); transition-duration: 0.1s, 0.05s; }
 .transport .play { color: var(--panel-opaque); background: var(--accent); }
 .transport .play:hover { color: var(--panel-opaque); background: var(--accent); }
 
@@ -300,7 +318,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   transform: scale(0.84);
   transform-origin: 5px center; /* the text edge, so left edges stay lined up */
   border-radius: 7px;
-  transition: opacity 0.4s ease, color 0.4s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.2s ease, color 0.2s ease, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .overlay[data-align="center"] .line { text-align: center; transform-origin: center; }
@@ -329,7 +347,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   position: absolute;
   bottom: 0; /* the bar stays put while the window grows upwards */
   flex-direction: column-reverse;
-  width: 420px;
+  width: 100vw; /* main.js decides it, and the sides can be dragged */
   transition: none;
 }
 
@@ -379,10 +397,22 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   padding: 0 10px 6px;
   overflow: hidden;
   mask-image: none;
-  /* Nothing is behind the words but the desktop, so they carry their own contrast.
-     A filter on the group, because each line clips its own text-shadow to a box. */
+  /* A filter on the group, because each line clips its own text-shadow to a box. */
   text-shadow: none;
-  filter: drop-shadow(0 1px 1px var(--halo)) drop-shadow(0 0 3px var(--halo)) drop-shadow(0 0 9px var(--halo));
+  filter: drop-shadow(0 1px 1px var(--halo)) drop-shadow(0 0 4px var(--halo));
+}
+
+/* A soft layer rising from the bar, so what is behind the window does not run
+   into the words. It follows the Background setting. */
+.overlay[data-view="compact"]::before {
+  position: absolute;
+  inset: 0 0 52px;
+  z-index: -1;
+  content: '';
+  background: oklch(var(--low) / calc(var(--panel-alpha) * 0.86));
+  mask-image: linear-gradient(to top, #000 84%, transparent), linear-gradient(to right, transparent, #000 26px calc(100% - 26px), transparent);
+  mask-composite: intersect;
+  pointer-events: none;
 }
 
 .overlay[data-view="compact"] .line { display: none; flex: none; padding: 3px 5px; }
@@ -397,8 +427,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .overlay[data-view="compact"] .line.active { -webkit-line-clamp: 2; }
 /* Dimmed, not see-through: a transparent line would vanish over a white window. */
 .overlay[data-view="compact"] .line { opacity: 1; }
-.overlay[data-view="compact"] .line.near { color: color-mix(in oklab, var(--text) 72%, var(--panel-opaque)); }
-.overlay[data-view="compact"] .line.near.past { color: color-mix(in oklab, var(--text) 50%, var(--panel-opaque)); }
+.overlay[data-view="compact"] .line.near { color: color-mix(in oklab, var(--text) 80%, var(--panel-opaque)); }
+.overlay[data-view="compact"] .line.near.past { color: color-mix(in oklab, var(--text) 62%, var(--panel-opaque)); }
 .overlay[data-view="compact"] .lyrics .line.near:hover { color: var(--text); background: none; }
 
 @starting-style {
@@ -460,7 +490,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   font-size: 12px;
   text-align: center;
   border-radius: 7px;
-  transition: background-color 0.15s;
+  transition: background-color 0.1s;
 }
 
 .choices span:hover { background: var(--fill); }

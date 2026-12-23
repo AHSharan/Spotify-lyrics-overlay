@@ -49,8 +49,8 @@ signing certificate, which costs money and is out of scope here.
 
 ### Installing needs admin rights
 
-It shouldn't. `build.nsis` sets `oneClick: false` and `perMachine: false`, so
-the installer runs per-user and prompts for an install directory. If you see a
+It shouldn't. `build.nsis` sets `oneClick: true` and `perMachine: false`, so
+the installer runs per-user without questions and opens the app when done. If you see a
 UAC prompt, check those two values haven't been changed.
 
 ### The icon

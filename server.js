@@ -1,4 +1,5 @@
-// Express server: Spotify PKCE OAuth + playback/lyrics endpoints.
+// Express server: playback and lyrics endpoints. A connected Spotify account (PKCE
+// OAuth) comes first, as it follows every device; Windows is the backup without one.
 // Exports start({ userDataDir, openExternal }) — does NOT listen at import time.
 require('dotenv').config(); // developer convenience only; absent in a packaged app
 const express = require('express');
@@ -6,6 +7,7 @@ const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 const { findLyrics } = require('./lyrics.js');
+const media = require('./media.js');
 
 const PORT_CANDIDATES = [8888, 8889, 8890];
 // Without additional_types, Spotify reports a podcast as playing but leaves out what it is.
@@ -178,10 +180,12 @@ function buildApp() {
   app.use(express.json());
 
   // First-run state for the renderer.
-  app.get('/api/config', function (req, res) {
+  app.get('/api/config', async function (req, res) {
+    await media.start();
     res.json({
       hasClientId: Boolean(getClientId()),
       loggedIn: Boolean(getRefreshToken()),
+      needsLogin: !media.isAvailable(),
       redirectUri: redirectUri(),
       port: activePort
     });
@@ -269,56 +273,84 @@ function buildApp() {
     res.json({ ok: true });
   });
 
+  let usingWindows = false; // where the last answer came from, so commands follow it
+
+  // Answers from Windows if it can; otherwise with the given status.
+  function answerLocally(res, status, error) {
+    const local = media.current('http://127.0.0.1:' + activePort + '/api/cover/');
+    usingWindows = Boolean(local);
+    if (local) return res.json(local);
+    // Nobody has to connect, so with Spotify closed there is simply nothing playing.
+    const optional = media.isAvailable() && (status === 401 || status === 428);
+    if (optional) return res.status(204).end();
+    res.status(status).json({ error: error });
+  }
+
   app.get('/api/current', async function (req, res) {
     try {
-      if (!getClientId()) return res.status(428).json({ error: 'No Client ID configured' });
+      await media.start();
+      if (!getClientId()) return answerLocally(res, 428, 'No Client ID configured');
 
       await refreshIfNeeded();
-      if (!access_token) return res.status(401).json({ error: 'Not authorized' });
+      if (!access_token) return answerLocally(res, 401, 'Not authorized');
 
       const r = await fetch(CURRENTLY_PLAYING, {
         headers: { Authorization: 'Bearer ' + access_token },
         signal: AbortSignal.timeout(8000)
       });
 
-      if (r.status === 204) return res.status(204).end(); // real 204: nothing playing
       if (r.status === 401) {
         access_token = null;
-        return res.status(401).json({ error: 'Token rejected' });
+        return answerLocally(res, 401, 'Token rejected');
       }
-      if (!r.ok) return res.status(502).json({ error: 'Spotify returned ' + r.status });
+      if (!r.ok) return answerLocally(res, 502, 'Spotify returned ' + r.status);
 
+      usingWindows = false;
+      if (r.status === 204) return res.status(204).end(); // real 204: nothing playing
       res.json(await r.json());
     } catch (e) {
-      console.error('current error', e);
-      res.status(500).json({ error: 'server error' });
+      console.error('current error', e.message);
+      answerLocally(res, 502, 'Spotify could not be reached');
     }
   });
 
   // Sends one player command to Spotify. Failures carry a reason the overlay can
   // act on: login, premium, device or spotify.
   async function command(res, method, action) {
+    const [name, position] = action.split('?position_ms=');
+    if (usingWindows) {
+      const accepted = await media.command(name, position);
+      return accepted ? res.json({ ok: true }) : res.status(502).json({ reason: 'spotify' });
+    }
+
+    const refused = await commandOnline(method, action);
+    if (!refused) return res.json({ ok: true });
+    // The app on this PC may still allow what the account's permissions do not.
+    if (await media.command(name, position)) return res.json({ ok: true });
+    res.status(refused === 'login' ? 403 : 502).json({ reason: refused });
+  }
+
+  // Resolves to why Spotify refused, or null if it did not.
+  async function commandOnline(method, action) {
     try {
       await refreshIfNeeded();
       if (!access_token || (granted_scopes && !granted_scopes.includes(CONTROL_SCOPE))) {
-        return res.status(403).json({ reason: 'login' });
+        return 'login';
       }
       const r = await fetch('https://api.spotify.com/v1/me/player/' + action, {
         method: method,
         headers: { Authorization: 'Bearer ' + access_token },
         signal: AbortSignal.timeout(8000)
       });
-      if (r.ok) return res.json({ ok: true });
+      if (r.ok) return null;
 
       const detail = await r.text();
-      let reason = 'spotify';
-      if (r.status === 401 || /scope|permission/i.test(detail)) reason = 'login';
-      else if (/premium/i.test(detail)) reason = 'premium';
-      else if (r.status === 404) reason = 'device';
-      res.status(502).json({ reason: reason });
+      if (r.status === 401 || /scope|permission/i.test(detail)) return 'login';
+      if (/premium/i.test(detail)) return 'premium';
+      return r.status === 404 ? 'device' : 'spotify';
     } catch (e) {
       console.error('player command failed:', action, e.message);
-      res.status(502).json({ reason: 'spotify' });
+      return 'spotify';
     }
   }
 
@@ -335,6 +367,14 @@ function buildApp() {
     const action = String(req.body && req.body.action);
     if (!Object.hasOwn(PLAYER_ACTIONS, action)) return res.status(400).json({ reason: 'spotify' });
     return command(res, PLAYER_ACTIONS[action], action);
+  });
+
+  app.get('/api/cover/:id', function (req, res) {
+    const bytes = media.coverBytes(req.params.id);
+    if (!bytes) return res.status(404).end();
+    res.set('Access-Control-Allow-Origin', '*'); // the page reads its colours
+    res.set('Cache-Control', 'max-age=3600');
+    res.type(bytes[0] === 0x89 ? 'png' : 'jpeg').send(bytes);
   });
 
   // 404 means the song has no lyrics; 503 means a source was down, so try again later.
@@ -390,6 +430,7 @@ async function start(options) {
     lyricsCache: path.join(options.userDataDir, 'lyrics_cache')
   };
   openExternal = options.openExternal;
+  media.start();
 
   const app = buildApp();
   let lastError = null;

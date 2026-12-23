@@ -57,16 +57,21 @@
   // ---------- first-run setup ----------
 
   let loggedIn = false;
+  let hasClientId = false;
+  let needsLogin = false; // only where Windows cannot tell us what is playing
 
   async function refreshConfig() {
     try {
       const r = await fetch(API + '/api/config');
       const cfg = await r.json();
       redirectUriHint.textContent = cfg.redirectUri;
-      setupEl.hidden = cfg.hasClientId;
+      hasClientId = cfg.hasClientId;
+      needsLogin = cfg.needsLogin;
       loggedIn = cfg.loggedIn;
-      accountEl.textContent = loggedIn ? 'Logged in' : 'Logged out';
-      accountBtn.textContent = loggedIn ? 'Log Out' : 'Log In';
+      if (needsLogin) setupEl.hidden = hasClientId;
+      byId('skipSetupBtn').hidden = byId('setupWhy').hidden = needsLogin;
+      accountEl.textContent = loggedIn ? 'Connected' : 'Spotify';
+      accountBtn.textContent = loggedIn ? 'Disconnect' : 'Connect';
       applyLayout();
       return cfg;
     } catch (e) {
@@ -87,12 +92,19 @@
         setupError.textContent = j.error || 'Could not save that Client ID.';
         return;
       }
+      hasClientId = true;
       setupEl.hidden = true;
       applyLayout();
+      if (!needsLogin) logIn();
       fetchAndRender(true);
     } catch (e) {
       setupError.textContent = 'Could not reach the local server.';
     }
+  });
+
+  byId('skipSetupBtn').addEventListener('click', function () {
+    setupEl.hidden = true;
+    applyLayout();
   });
 
   clientIdInput.addEventListener('keydown', function (e) {
@@ -107,6 +119,12 @@
   // ---------- controls ----------
 
   function logIn() {
+    if (!hasClientId) {
+      setupEl.hidden = false;
+      applyLayout();
+      clientIdInput.focus();
+      return;
+    }
     fetch(API + '/login').catch(function () {});
   }
 
@@ -117,7 +135,8 @@
       return;
     }
     await fetch(API + '/logout', { method: 'POST' }).catch(function () {});
-    showLogin();
+    await refreshConfig();
+    if (needsLogin) showLogin();
   });
 
   byId('refreshBtn').addEventListener('click', function () {
@@ -159,16 +178,36 @@
   let press = null;
   let moving = false;
 
+  // The compact window can be made wider or narrower by its sides.
+  const EDGE = 8;
+
+  function edgeAt(e) {
+    if (overlayEl.dataset.layout !== 'compact') return '';
+    if (e.clientX < EDGE) return 'left';
+    return e.clientX >= window.innerWidth - EDGE ? 'right' : '';
+  }
+
+  function beginMoving(e, name) {
+    moving = true;
+    overlayEl.setPointerCapture(e.pointerId);
+    overlayEl.classList.add(name);
+  }
+
   overlayEl.addEventListener('pointerdown', function (e) {
+    const edge = e.button === 0 && edgeAt(e);
+    if (edge) {
+      beginMoving(e, 'resizing');
+      window.overlay.resize(edge);
+      return;
+    }
     if (e.button !== 0 || e.target.closest(NOT_DRAGGABLE)) return;
     press = { x: e.clientX, y: e.clientY };
   });
 
   overlayEl.addEventListener('pointermove', function (e) {
+    if (!moving) overlayEl.classList.toggle('at-edge', !press && Boolean(edgeAt(e)));
     if (!press || moving || Math.hypot(e.clientX - press.x, e.clientY - press.y) < 5) return;
-    moving = true;
-    overlayEl.setPointerCapture(e.pointerId);
-    overlayEl.classList.add('moving');
+    beginMoving(e, 'moving');
     window.overlay.drag(true);
   });
 
@@ -176,7 +215,7 @@
     press = null;
     if (!moving) return;
     window.overlay.drag(false);
-    overlayEl.classList.remove('moving');
+    overlayEl.classList.remove('moving', 'resizing');
     setTimeout(function () { moving = false; }, 0); // after the click this release produces
   }
   overlayEl.addEventListener('pointerup', stopMoving);
@@ -383,8 +422,8 @@
   // The played part of the bar is a wave that flows while music plays, lies flat
   // when it pauses, and swells under the pointer. Every value follows its target
   // on a spring, which is what makes a drag or a jump feel fluid.
-  const wave = { at: spring(0, 170, 24), swell: spring(0, 260, 17), height: spring(0, 120, 13), phase: 0 };
-  const WAVE_LENGTH = 24;
+  const wave = { at: spring(0, 420, 36), swell: spring(0, 480, 26), height: spring(0, 240, 20), phase: 0 };
+  const WAVE_LENGTH = 32;
   let waveFrame = null;
   let waveTime = 0;
   let waveInk = null;
@@ -430,14 +469,14 @@
     wave.at.target = (position / songDuration) * width;
     wave.swell.target = touched ? 1 : 0;
     const calm = reducedMotion.matches;
-    wave.height.target = calm ? 0 : dragging ? 3.4 : isPlaying ? (touched ? 2.8 : 2) : 0;
+    wave.height.target = calm ? 0 : dragging ? 1.6 : isPlaying ? (touched ? 1.3 : 0.9) : 0;
     settle(wave.at, dt);
     settle(wave.swell, dt);
     settle(wave.height, dt);
     if (calm) wave.at.value = wave.at.target;
     // A quick drag throws the wave higher, and it settles as the hand slows.
-    const throwUp = calm ? 0 : Math.min(3, Math.abs(wave.at.speed) / 260);
-    wave.phase += dt * (isPlaying ? 16 : 0) + (wave.at.speed * dt) / 6;
+    const throwUp = calm ? 0 : Math.min(0.8, Math.abs(wave.at.speed) / 600);
+    wave.phase += dt * (isPlaying ? 9 : 0) + (wave.at.speed * dt) / 6;
 
     const scale = window.devicePixelRatio || 1;
     if (waveEl.width !== Math.round(width * scale) || waveEl.height !== Math.round(height * scale)) {
@@ -452,7 +491,7 @@
 
     const ctx = waveEl.getContext('2d');
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    ctx.clearRect(0, 0, width, height);
+    ctx.clearRect(0, 0, width + 1, height + 1); // the canvas can round up by a pixel
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     const middle = height / 2;
@@ -496,6 +535,7 @@
     if (!still) waveFrame = requestAnimationFrame(drawWave);
   }
 
+  window.addEventListener('resize', wakeWave);
   ['pointerenter', 'pointerleave', 'focus', 'blur'].forEach(function (name) {
     seekBar.addEventListener(name, wakeWave);
   });
@@ -573,7 +613,7 @@
     if (!(await sendCommand('/api/player', { action: action }))) return;
     holdPlayingUntil = holdPositionUntil = 0;
     // Spotify takes a moment to change songs; ask soon instead of waiting for the next poll.
-    [250, 900].forEach(function (delay) {
+    [120, 450, 1100].forEach(function (delay) {
       setTimeout(function () { fetchAndRender(false); }, delay);
     });
   }
@@ -634,10 +674,10 @@
 
   function showLogin() {
     forgetTrack();
-    setHeader('Spotify Lyrics', 'Not logged in');
+    setHeader('Spotify Lyrics', 'Not connected');
     const button = document.createElement('button');
     button.className = 'main-btn';
-    button.textContent = 'Log In to Spotify';
+    button.textContent = 'Connect Spotify';
     button.addEventListener('click', logIn);
     showMessage('Your browser will open to approve access.', button);
     setMinimized(false);
@@ -819,7 +859,7 @@
 
   function startAutoScroll() {
     if (scrollInterval) return;
-    scrollInterval = setInterval(tick, 100);
+    scrollInterval = setInterval(tick, 50);
   }
 
   function stopAutoScroll() {
@@ -900,7 +940,28 @@
     setMinimized(true);
   }
 
+  let fromWindows = false; // asking Windows is instant, so it can be asked often
+  let songSeenAt = 0;
   let shownProblem = null;
+
+  // The overlay works without an account, and better with one. It says so with the
+  // first lyrics, then less and less often, and never again once connected.
+  const SUGGEST_AFTER_DAYS = [0, 2, 7, 30];
+
+  function suggestConnecting() {
+    if (loggedIn || needsLogin || lyricsState !== 'ready') return;
+    let past = { times: 0, at: 0 };
+    try {
+      past = JSON.parse(localStorage.getItem('connect-suggested')) || past;
+    } catch (e) {
+      /* unreadable: start over */
+    }
+    const wait = SUGGEST_AFTER_DAYS[Math.min(past.times, SUGGEST_AFTER_DAYS.length - 1)];
+    if (Date.now() - past.at < wait * 24 * 60 * 60 * 1000) return;
+    localStorage.setItem('connect-suggested', JSON.stringify({ times: past.times + 1, at: Date.now() }));
+    showNotice('Connect Spotify to follow your phone and web player too.', true);
+  }
+
   let lyricsRequest = 0;
   let pollsStarted = 0;
   let pollApplied = 0;
@@ -922,6 +983,10 @@
     shownProblem = null;
 
     const now = result.data;
+    // A change of source means the account was connected or dropped.
+    if (fromWindows !== (now.source === 'windows')) refreshConfig();
+    fromWindows = now.source === 'windows';
+    if (fromWindows) suggestConnecting();
     const item = now.item;
     if (!item) {
       // Spotify reports ads as playing, but with no track.
@@ -946,6 +1011,11 @@
     songDuration = item.duration_ms || 0;
     seekBar.max = songDuration;
 
+    // The cover can arrive after the song. Until then the last one stays, rather
+    // than blinking to grey and back.
+    if (key !== trackKey) songSeenAt = Date.now();
+    const cover = coverUrl(item);
+    if (cover || !fromWindows || Date.now() - songSeenAt > 2500) setCover(cover);
     const retry = lyricsState === 'failed' && Date.now() >= retryLyricsAt;
     if (force || key !== trackKey || retry) {
       const isEpisode = item.type === 'episode';
@@ -955,7 +1025,6 @@
           ? 'Podcast' + (item.show ? ' · ' + item.show.name : '')
           : item.artists.map(function (a) { return a.name; }).join(', ')
       );
-      setCover(coverUrl(item));
       totalEl.textContent = clock(songDuration);
       timelineEl.hidden = !songDuration;
       if (isEpisode) showEpisode(key);
@@ -992,7 +1061,7 @@
     if (view === 'bar' && !compact) {
       shrinkTimer = setTimeout(function () {
         window.overlay.setLayout(view, compact);
-      }, 340); // after the CSS height transition
+      }, 210); // after the CSS height transition
     } else {
       window.overlay.setLayout(view, compact);
     }
@@ -1005,8 +1074,11 @@
 
   loadSettings();
   await refreshConfig();
-  setInterval(function () {
-    fetchAndRender(false);
-  }, 3000);
   fetchAndRender(true);
+  let lastPoll = Date.now();
+  setInterval(function () {
+    if (Date.now() - lastPoll < (fromWindows || (!loggedIn && !needsLogin) ? 450 : 2950)) return;
+    lastPoll = Date.now();
+    fetchAndRender(false);
+  }, 500);
 })();

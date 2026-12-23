@@ -11,7 +11,8 @@ const WINDOW_DEFAULTS = { width: 280, height: 420 };
 // Sizes per view; styles.css uses the same numbers. In the compact layout the
 // bar sits at the bottom and everything else opens upwards from it.
 const HEIGHTS = { full: WINDOW_DEFAULTS.height, compact: 200, bar: 70 };
-const COMPACT_WIDTH = 420;
+// The compact width can be dragged by its sides, within these limits.
+const COMPACT_WIDTH = { min: 340, initial: 420, max: 900 };
 
 let mainWindow = null;
 let httpServer = null;
@@ -27,6 +28,15 @@ function windowStateFile() {
 // around the bar, so its own corner moves.
 let bar = null; // { x, y }, or null until it is next needed
 let layout = { view: 'full', compact: false };
+let compactWidth = COMPACT_WIDTH.initial;
+
+function windowWidth() {
+  return layout.compact ? compactWidth : WINDOW_DEFAULTS.width;
+}
+
+function limitWidth(width) {
+  return Math.round(Math.max(COMPACT_WIDTH.min, Math.min(width, COMPACT_WIDTH.max)));
+}
 
 function loadWindowPosition() {
   let saved;
@@ -51,6 +61,7 @@ function loadWindowPosition() {
   });
 
   layout.compact = Boolean(saved.compact);
+  if (Number.isFinite(saved.width)) compactWidth = limitWidth(saved.width);
   if (onScreen) bar = { x: saved.x, y: saved.y };
 }
 
@@ -61,7 +72,7 @@ function saveWindowPosition() {
     fs.mkdirSync(path.dirname(windowStateFile()), { recursive: true });
     fs.writeFileSync(
       windowStateFile(),
-      JSON.stringify({ x: at.x, y: at.y, compact: layout.compact }),
+      JSON.stringify({ x: at.x, y: at.y, compact: layout.compact, width: compactWidth }),
       'utf8'
     );
   } catch (e) {
@@ -79,7 +90,7 @@ function barPosition() {
 }
 
 function boundsFor(at) {
-  const width = layout.compact ? COMPACT_WIDTH : WINDOW_DEFAULTS.width;
+  const width = windowWidth();
   const height = HEIGHTS[layout.view];
   const box = {
     x: at.x,
@@ -121,8 +132,8 @@ function createWindow(port) {
       frame: false,
       transparent: true,
       alwaysOnTop: true,
-      // Otherwise its edges are resize handles, and grabbing the bar there to move
-      // it cuts part of it off instead.
+      // Windows would let any edge be dragged, cutting the panel off. Compact mode
+      // has its own resizing, which the page follows; see startResize.
       resizable: false,
       minimizable: false,
       maximizable: false,
@@ -209,7 +220,7 @@ function startDrag() {
   endDrag();
   const from = screen.getCursorScreenPoint();
   const b = mainWindow.getBounds();
-  const width = layout.compact ? COMPACT_WIDTH : WINDOW_DEFAULTS.width;
+  const width = windowWidth();
   const height = HEIGHTS[layout.view];
 
   dragTimer = setInterval(function () {
@@ -223,14 +234,39 @@ function startDrag() {
   }, 10);
 }
 
+// Follows the cursor with one side of the compact window; the other stays put.
+function startResize(side) {
+  if (!mainWindow || mainWindow.isDestroyed() || !layout.compact) return;
+  endDrag();
+  const from = screen.getCursorScreenPoint();
+  const b = mainWindow.getBounds();
+  const height = HEIGHTS[layout.view];
+  const startWidth = compactWidth;
+  const right = b.x + startWidth;
+
+  dragTimer = setInterval(function () {
+    const p = screen.getCursorScreenPoint();
+    const area = screen.getDisplayNearestPoint(p).workArea;
+    const moved = side === 'left' ? from.x - p.x : p.x - from.x;
+    const width = Math.min(limitWidth(startWidth + moved), area.width);
+    if (width === compactWidth) return;
+    compactWidth = width;
+    const x = side === 'left' ? right - width : b.x;
+    bar = { x: x, y: b.y + height - HEIGHTS.bar };
+    mainWindow.setBounds({ x: x, y: b.y, width: width, height: height });
+  }, 10);
+}
+
 function endDrag() {
   if (!dragTimer) return;
   clearInterval(dragTimer);
   dragTimer = null;
   if (!mainWindow || mainWindow.isDestroyed()) return;
 
+  barPosition(); // a press that never moved leaves nothing to follow
+
   // Wherever it was let go, keep the whole bar on a screen so it can be found again.
-  const width = layout.compact ? COMPACT_WIDTH : WINDOW_DEFAULTS.width;
+  const width = windowWidth();
   const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
   bar = {
     x: Math.max(d.x, Math.min(bar.x, d.x + d.width - width)),
@@ -304,6 +340,10 @@ app.whenReady().then(async function () {
     else endDrag();
   });
 
+  ipcMain.on('resize', function (_event, side) {
+    startResize(side === 'left' ? 'left' : 'right');
+  });
+
   ipcMain.on('set-layout', function (_event, view, compact) {
     setLayout(String(view), Boolean(compact));
   });
@@ -327,5 +367,6 @@ app.on('window-all-closed', function () {
 
 app.on('will-quit', function () {
   globalShortcut.unregisterAll();
+  require('./media.js').stop();
   if (httpServer) httpServer.close();
 });

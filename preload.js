@@ -21,6 +21,10 @@ contextBridge.exposeInMainWorld('overlay', {
   drag: function (active) {
     ipcRenderer.send('drag', Boolean(active));
   },
+  // Ends with drag(false), like moving does.
+  resize: function (side) {
+    ipcRenderer.send('resize', side);
+  },
   setLayout: function (view, compact) {
     ipcRenderer.send('set-layout', view, compact);
   },
