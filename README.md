@@ -1,7 +1,7 @@
 # Spotify Lyrics Overlay
 
 A compact always-on-top desktop overlay showing what Spotify is playing, with
-lyrics that follow along. Tap any line to correct the timing.
+lyrics that follow the song line by line and colours taken from the album cover.
 
 ## Screenshots
 
@@ -34,8 +34,8 @@ lyrics that follow along. Tap any line to correct the timing.
 
 3. Paste the Client ID into the overlay and hit **Save**.
 
-4. Click the 🎵 button. Authorise in the browser tab that opens, and you are
-   done — the session is remembered, so this is a one-time step.
+4. Click **Log In to Spotify**. Authorise in the browser tab that opens, and you
+   are done — the session is remembered, so this is a one-time step.
 
 Start playing something on any Spotify client and lyrics will appear.
 
@@ -43,14 +43,29 @@ Start playing something on any Spotify client and lyrics will appear.
 
 | Control | What it does |
 | --- | --- |
-| 👆 | Click-through mode — clicks pass to whatever is underneath |
-| 🎵 | Log in to Spotify |
-| ⏻ | Log out and forget the stored session |
-| ↻ | Refresh the current track now |
+| Click a lyric line | Jump the song to that line (needs Spotify Premium) |
+| Right-click a lyric line | Mark it as the one being sung, if the lyrics are out of step |
+| Drag the progress bar | Jump anywhere in the song (needs Spotify Premium) |
+| Scroll the lyrics | Read ahead; they return to the song after 4 seconds |
+| Drag anywhere else | Move the window; it snaps to screen edges and remembers its place |
+| Previous, play/pause, next | Control Spotify (needs Spotify Premium) |
+| Sliders button | Open settings; click anywhere outside them, or press <kbd>Esc</kbd>, to close |
 | × | Close |
-| Click a lyric line | Re-sync the timing to that line |
-| Drag the header | Move the window; its position is remembered |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Toggle click-through — the way back once clicks pass through |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Toggle click-through, so clicks pass to whatever is underneath; the lock button also turns it off |
+
+The buttons appear when the pointer is over the overlay.
+
+## Settings
+
+| Setting | Choices |
+| --- | --- |
+| Layout | **Full**, or **Compact**: the last, current and next line floating over a slim bar |
+| Theme | **Album** (coloured by the current cover), **Dark**, **Light** |
+| Background | **Solid**, **Sheer**, **Ghost** — only the panel fades, never the text |
+| Text size | **S**, **M**, **L** |
+| Position | **Left**, **Center** |
+
+Refresh, log in or out and click-through are in the same panel.
 
 The overlay collapses to a slim bar when nothing is playing or no lyrics were
 found.
@@ -70,15 +85,21 @@ Electron process, so there is no second terminal.
 Optionally, copy `.env.example` to `.env` and set `SPOTIPY_CLIENT_ID` to
 pre-fill the first-run screen. It is a convenience, not a requirement.
 
+`npm test` runs the lyrics lookup tests.
+
 Building the Windows installer is covered in [BUILDING.md](BUILDING.md).
 
 ## Known limitations
 
-**Lyric timing is estimated.** Lyrics.ovh serves plain text with no timestamps,
-so the app spreads the lines evenly across the track's duration. That drifts on
-anything with a long intro, an instrumental break, or a slow outro. Tapping the
-line that is actually playing re-anchors it, and the correction holds for the
-rest of the song.
+**Some songs only have approximate timing.** Timed lyrics come from LRCLIB. When
+it has none for a song, the app falls back to plain text and spreads the lines
+evenly across the track, which drifts on long intros and instrumental breaks.
+The overlay says "Approximate timing" when that happens. Right-clicking the
+line that is actually being sung re-anchors it for the rest of the song.
+
+**Upgrading from 1.1.0 needs one more login.** Jumping within a song uses a
+Spotify permission that older logins did not ask for. The overlay offers to log
+in again the first time you click a line.
 
 **You need your own Client ID.** A Spotify app starts in development mode,
 which only serves users on an allowlist the app owner maintains, capped at 25.
@@ -86,8 +107,8 @@ Extending it requires a quota extension request to Spotify. That is why setup
 asks you to create your own app rather than shipping a shared one — and it is
 a Spotify policy, not something the app can work around.
 
-**Not every song has lyrics.** Lyrics.ovh misses remixes, live versions, and
-anything obscure. The overlay collapses to its slim bar when a track comes back
+**Not every song has lyrics.** Remixes, live versions and anything obscure are
+often missing. The overlay collapses to its slim bar when a track comes back
 empty.
 
 **Windows only, for now.** The build config and the installer target Windows.
@@ -99,7 +120,8 @@ untested, so they are not published.
 Electron main process starts an Express server on `127.0.0.1:8888` (falling
 back to 8889 or 8890 if that port is busy), then opens the overlay window. The
 server handles the PKCE OAuth exchange, proxies the Spotify playback endpoint,
-and fetches lyrics from Lyrics.ovh, caching them to disk.
+and looks up lyrics on LRCLIB, then Lyrics.ovh, caching them to disk. Those two
+services receive the song title and artist, and LRCLIB also the song length.
 
 Your Client ID, refresh token, window position, and cached lyrics all live in
 your user data folder — `%APPDATA%\electron-spotify-lyrics` on Windows — never
@@ -107,11 +129,13 @@ in the install directory or the repo.
 
 ```
 ├── main.js           # Electron main process, window, IPC
-├── preload.js        # contextBridge: API port + click-through
-├── server.js         # Express: PKCE auth, playback proxy, lyrics
+├── preload.js        # contextBridge: API port, layout, dragging, click-through
+├── server.js         # Express: PKCE auth, playback proxy, lyrics cache
+├── lyrics.js         # Lyrics lookup and timestamp parsing
 ├── renderer.html     # UI markup
-├── renderer.js       # Polling, lyric sync, first-run setup
+├── renderer.js       # Polling, lyric sync, settings, first-run setup
 ├── styles.css        # Styles
+├── test/             # Lyrics lookup tests
 └── build/            # Icon resources for electron-builder
 ```
 
@@ -125,4 +149,5 @@ MIT — see [LICENSE](LICENSE).
 
 ## Acknowledgments
 
-Spotify Web API for playback data, [Lyrics.ovh](https://lyrics.ovh) for lyrics.
+Spotify Web API for playback data, [LRCLIB](https://lrclib.net) for timed lyrics
+and [Lyrics.ovh](https://lyrics.ovh) for plain ones.

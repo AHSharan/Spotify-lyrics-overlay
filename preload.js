@@ -18,6 +18,12 @@ contextBridge.exposeInMainWorld('overlay', {
   toggleClickThrough: function () {
     return ipcRenderer.invoke('toggle-click-through');
   },
+  drag: function (active) {
+    ipcRenderer.send('drag', Boolean(active));
+  },
+  setLayout: function (view, compact) {
+    ipcRenderer.send('set-layout', view, compact);
+  },
   // Fixed destination, chosen in main — the renderer cannot pass a URL through.
   openDashboard: function () {
     return ipcRenderer.invoke('open-dashboard');

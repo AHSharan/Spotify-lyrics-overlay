@@ -5,9 +5,14 @@ const express = require('express');
 const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
+const { findLyrics } = require('./lyrics.js');
 
 const PORT_CANDIDATES = [8888, 8889, 8890];
-const SCOPES = 'user-read-playback-state user-read-currently-playing';
+// Without additional_types, Spotify reports a podcast as playing but leaves out what it is.
+const CURRENTLY_PLAYING =
+  'https://api.spotify.com/v1/me/player/currently-playing?additional_types=track,episode';
+const CONTROL_SCOPE = 'user-modify-playback-state'; // jumping, play/pause and skipping
+const SCOPES = 'user-read-playback-state user-read-currently-playing ' + CONTROL_SCOPE;
 
 let paths = null; // { config, tokens, lyricsCache }
 let activePort = null;
@@ -16,6 +21,7 @@ let openExternal = null;
 // in-memory session state
 let access_token = null;
 let token_expires_at = 0;
+let granted_scopes = null; // null until Spotify says; logins from 1.1.0 lack CONTROL_SCOPE
 let pkce_verifier = null;
 
 // ---------- persistence (userData, never the repo folder) ----------
@@ -58,6 +64,7 @@ function setRefreshToken(token) {
 function clearTokens() {
   access_token = null;
   token_expires_at = 0;
+  granted_scopes = null;
   try {
     fs.rmSync(paths.tokens, { force: true });
   } catch (e) {
@@ -88,6 +95,7 @@ function challengeFor(verifier) {
 function applyTokenResponse(j) {
   access_token = j.access_token;
   token_expires_at = Date.now() + (j.expires_in || 3600) * 1000 - 30000; // refresh 30s early
+  if (j.scope) granted_scopes = j.scope.split(' ');
   if (j.refresh_token) setRefreshToken(j.refresh_token); // Spotify rotates these under PKCE
 }
 
@@ -128,20 +136,39 @@ function safeName(s) {
   return s.replace(/[\\/:*?"<>|]+/g, '_');
 }
 
-async function fetchLyricsOVH(artist, track) {
+// Plain-text answers are rechecked now and then, in case timed lyrics have appeared.
+const PLAIN_RECHECK_MS = 14 * 24 * 60 * 60 * 1000;
+
+function lyricsCacheFile(query) {
+  // Length is part of the key: the live cut of a song needs its own timings.
+  const key = JSON.stringify([query.artists, query.track, Math.round(query.durationS)]);
+  return path.join(paths.lyricsCache, crypto.createHash('sha1').update(key).digest('hex') + '.json');
+}
+
+function readLyricsCache(file) {
+  const hit = readJson(file, null);
+  if (!hit || !hit.result) return null;
+  const settled = hit.result.synced || hit.result.instrumental;
+  return settled || Date.now() - hit.savedAt < PLAIN_RECHECK_MS ? hit.result : null;
+}
+
+// Versions up to 1.1.0 cached plain text as "Artist--Track.txt".
+function readLegacyLyrics(query) {
+  const name = safeName(query.artists.join(', ')) + '--' + safeName(query.track) + '.txt';
   try {
-    const url =
-      'https://api.lyrics.ovh/v1/' +
-      encodeURIComponent(artist || '') +
-      '/' +
-      encodeURIComponent(track || '');
-    const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
-    if (!r.ok) return null;
-    const j = await r.json();
-    return j.lyrics ? j.lyrics.trim() : null;
+    return fs.readFileSync(path.join(paths.lyricsCache, name), 'utf8').trim() || null;
   } catch (e) {
     return null;
   }
+}
+
+// ---------- html ----------
+
+// Callback pages echo values from the URL and from Spotify, so escape them.
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, function (c) {
+    return '&#' + c.charCodeAt(0) + ';';
+  });
 }
 
 // ---------- routes ----------
@@ -191,7 +218,7 @@ function buildApp() {
     const code = req.query.code;
     const error = req.query.error;
 
-    if (error) return res.send('<h3>Spotify returned an error: ' + error + '</h3>');
+    if (error) return res.send('<h3>Spotify returned an error: ' + escapeHtml(error) + '</h3>');
     if (!code) return res.send('<h3>No code in callback</h3>');
     if (!pkce_verifier) {
       return res.send('<h3>No login in progress — click Login in the overlay again.</h3>');
@@ -216,7 +243,8 @@ function buildApp() {
 
       if (j.error) {
         return res.send(
-          '<h3>Token error: ' + j.error + '</h3><p>' + (j.error_description || '') + '</p>' +
+          '<h3>Token error: ' + escapeHtml(j.error) + '</h3>' +
+          '<p>' + escapeHtml(j.error_description || '') + '</p>' +
           '<p>Check that <code>' + redirectUri() + '</code> is registered as a Redirect URI in ' +
           'your Spotify app dashboard, character for character.</p>'
         );
@@ -248,8 +276,9 @@ function buildApp() {
       await refreshIfNeeded();
       if (!access_token) return res.status(401).json({ error: 'Not authorized' });
 
-      const r = await fetch('https://api.spotify.com/v1/me/player/currently-playing', {
-        headers: { Authorization: 'Bearer ' + access_token }
+      const r = await fetch(CURRENTLY_PLAYING, {
+        headers: { Authorization: 'Bearer ' + access_token },
+        signal: AbortSignal.timeout(8000)
       });
 
       if (r.status === 204) return res.status(204).end(); // real 204: nothing playing
@@ -266,27 +295,76 @@ function buildApp() {
     }
   });
 
-  app.get('/api/lyrics', async function (req, res) {
-    const artist = req.query.artist || '';
-    const track = req.query.track || '';
-
-    fs.mkdirSync(paths.lyricsCache, { recursive: true });
-    const cacheFile = path.join(paths.lyricsCache, safeName(artist) + '--' + safeName(track) + '.txt');
-
-    if (fs.existsSync(cacheFile)) {
-      return res.json({ lyrics: fs.readFileSync(cacheFile, 'utf8'), source: 'cache' });
-    }
-
-    const lyrics = await fetchLyricsOVH(artist, track);
-    if (lyrics) {
-      try {
-        fs.writeFileSync(cacheFile, lyrics, 'utf8');
-      } catch (e) {
-        /* cache is best-effort */
+  // Sends one player command to Spotify. Failures carry a reason the overlay can
+  // act on: login, premium, device or spotify.
+  async function command(res, method, action) {
+    try {
+      await refreshIfNeeded();
+      if (!access_token || (granted_scopes && !granted_scopes.includes(CONTROL_SCOPE))) {
+        return res.status(403).json({ reason: 'login' });
       }
-      return res.json({ lyrics: lyrics, source: 'lyrics.ovh' });
+      const r = await fetch('https://api.spotify.com/v1/me/player/' + action, {
+        method: method,
+        headers: { Authorization: 'Bearer ' + access_token },
+        signal: AbortSignal.timeout(8000)
+      });
+      if (r.ok) return res.json({ ok: true });
+
+      const detail = await r.text();
+      let reason = 'spotify';
+      if (r.status === 401 || /scope|permission/i.test(detail)) reason = 'login';
+      else if (/premium/i.test(detail)) reason = 'premium';
+      else if (r.status === 404) reason = 'device';
+      res.status(502).json({ reason: reason });
+    } catch (e) {
+      console.error('player command failed:', action, e.message);
+      res.status(502).json({ reason: 'spotify' });
+    }
+  }
+
+  app.post('/api/seek', function (req, res) {
+    const position = Math.round(Number(req.body && req.body.position_ms));
+    if (!Number.isFinite(position) || position < 0) {
+      return res.status(400).json({ reason: 'spotify' });
+    }
+    return command(res, 'PUT', 'seek?position_ms=' + position);
+  });
+
+  const PLAYER_ACTIONS = { play: 'PUT', pause: 'PUT', next: 'POST', previous: 'POST' };
+  app.post('/api/player', function (req, res) {
+    const action = String(req.body && req.body.action);
+    if (!Object.hasOwn(PLAYER_ACTIONS, action)) return res.status(400).json({ reason: 'spotify' });
+    return command(res, PLAYER_ACTIONS[action], action);
+  });
+
+  // 404 means the song has no lyrics; 503 means a source was down, so try again later.
+  app.get('/api/lyrics', async function (req, res) {
+    const query = {
+      artists: [].concat(req.query.artist || []).map(String),
+      track: String(req.query.track || ''),
+      durationS: (Number(req.query.duration_ms) || 0) / 1000
+    };
+    if (!query.artists.length || !query.track) {
+      return res.status(400).json({ error: 'artist and track are required' });
     }
 
+    const cacheFile = lyricsCacheFile(query);
+    const cached = readLyricsCache(cacheFile);
+    if (cached) return res.json(cached);
+
+    const found = await findLyrics(query, readLegacyLyrics(query));
+    if (found.result) {
+      if (found.complete) {
+        try {
+          writeJson(cacheFile, { savedAt: Date.now(), result: found.result });
+        } catch (e) {
+          /* cache is best-effort */
+        }
+      }
+      return res.json(found.result);
+    }
+
+    if (!found.complete) return res.status(503).json({ error: 'Lyrics sources unreachable' });
     res.status(404).json({ error: 'Lyrics not found' });
   });
 

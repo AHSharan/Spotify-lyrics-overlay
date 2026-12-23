@@ -1,13 +1,14 @@
 {
   "name": "electron-spotify-lyrics",
   "version": "1.1.0",
-  "description": "Desktop overlay (Electron) showing Spotify now-playing + lyrics (Lyrics.ovh)",
+  "description": "Desktop overlay (Electron) showing Spotify now-playing + time-synced lyrics",
   "main": "main.js",
   "engines": {
     "node": ">=18"
   },
   "scripts": {
     "start": "electron .",
+    "test": "node --test",
     "build": "electron-builder --publish never",
     "build:win": "electron-builder --win --publish never"
   },
@@ -32,6 +33,7 @@
       "main.js",
       "preload.js",
       "server.js",
+      "lyrics.js",
       "renderer.html",
       "renderer.js",
       "styles.css",

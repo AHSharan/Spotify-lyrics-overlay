@@ -1,465 +1,502 @@
-* { margin: 0; padding: 0; box-sizing: border-box; }
+/* Every colour comes from a hue and a chroma at fixed lightness, so text stays
+   readable whatever colour the album cover turns out to be. */
+@property --hue { syntax: '<number>'; inherits: true; initial-value: 280; }
+@property --chroma { syntax: '<number>'; inherits: true; initial-value: 0; }
 
-body { 
-  margin: 0; 
-  font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', Arial, sans-serif;
-  overflow: hidden;
+:root {
+  --hue: 280;
+  --chroma: 0;      /* how colourful the panel is, 0 to about 0.08 */
+  --panel-alpha: 0.98;
+  --lyric-size: 18px;
+  transition: --hue 0.9s ease, --chroma 0.9s ease; /* songs melt into each other */
+}
+
+/* The panel is lit from the top corner: three steps of one colour. */
+.overlay {
+  --lit: 0.4 calc(var(--chroma) * 1.25) var(--hue);
+  --mid: 0.27 var(--chroma) var(--hue);
+  --low: 0.19 calc(var(--chroma) * 0.8) var(--hue);
+  --text: oklch(0.985 0.004 var(--hue));
+  --text-2: oklch(0.86 calc(var(--chroma) * 0.35) var(--hue));
+  --accent: oklch(0.87 calc(var(--chroma) * 1.6) var(--hue));
+  --line: var(--text);
+  --fill: oklch(1 0 0 / 0.09);
+  --fill-strong: oklch(1 0 0 / 0.2);
+  --edge: oklch(1 0 0 / 0.14);
+  --halo: oklch(0 0 0 / 0.8);
+  --error: oklch(0.8 0.13 25);
+}
+
+.overlay[data-theme="dark"] {
+  --lit: 0.27 0.012 280;
+  --mid: 0.2 0.009 280;
+  --low: 0.15 0.007 280;
+  --text: oklch(0.985 0 0);
+  --text-2: oklch(0.8 0.008 280);
+  --accent: oklch(0.8 0.19 150);
+  --line: var(--accent);
+}
+
+.overlay[data-theme="light"] {
+  --lit: 1 0 0;
+  --mid: 0.965 0.004 280;
+  --low: 0.925 0.008 280;
+  --text: oklch(0.22 0.01 280);
+  --text-2: oklch(0.42 0.01 280);
+  --accent: oklch(0.47 0.13 150);
+  --line: var(--accent);
+  --fill: oklch(0 0 0 / 0.06);
+  --fill-strong: oklch(0 0 0 / 0.13);
+  --edge: oklch(0 0 0 / 0.14);
+  --halo: oklch(1 0 0 / 0.95);
+  --error: oklch(0.5 0.19 25);
 }
 
 .overlay {
-  position: relative; /* containing block for the first-run .setup overlay */
-  width: 280px;
-  height: 420px;
-  /* --panel-alpha drives the transparency modes; see .overlay[data-opacity] */
-  background:
-    linear-gradient(145deg,
-      rgba(18, 18, 24, var(--panel-alpha, 0.97)) 0%,
-      rgba(28, 28, 38, var(--panel-alpha, 0.97)) 100%);
-  color: #ffffff;
-  border-radius: 18px;
-  /* No outer box-shadow and no backdrop-filter. The window is exactly the size
-     of this panel, so an outer shadow has nowhere to fall and hard-clips at the
-     edge as a dark band; and backdrop-filter over a transparent window has
-     nothing behind it to blur, which Windows composites as solid black. A
-     border plus an inset highlight gives the same lift with neither problem. */
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
-  padding: 14px;
-  -webkit-app-region: drag;
+  --panel: radial-gradient(130% 100% at 0% 0%, oklch(var(--lit)), oklch(var(--mid)) 48%, oklch(var(--low)));
+  --panel-opaque: oklch(var(--mid));
+}
+
+.overlay[data-opacity="translucent"] { --panel-alpha: 0.74; }
+.overlay[data-opacity="ghost"] { --panel-alpha: 0.4; }
+.overlay[data-size="small"] { --lyric-size: 15px; }
+.overlay[data-size="large"] { --lyric-size: 22px; }
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  height: 100vh;
+  overflow: hidden;
+  font: 13px/1.4 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  user-select: none;
+  cursor: default;
+}
+
+/* ---- panel ---- */
+
+.overlay {
+  position: relative; /* containing block for .panel */
   display: flex;
   flex-direction: column;
-  transition: height 0.32s cubic-bezier(0.4, 0, 0.2, 1),
-              background 0.25s ease,
-              border-color 0.25s ease;
+  width: 280px;
+  height: 420px;
+  padding: 13px;
   overflow: hidden;
+  isolation: isolate;
+  color: var(--text);
+  /* No outer box-shadow and no backdrop-filter. The window is exactly the size
+     of this panel, so a shadow would clip at the edge as a dark band, and a
+     backdrop-filter over a transparent window composites as solid black. */
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  transition: height 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.overlay.minimized {
-  height: 70px;
-  min-height: 70px;
-  max-height: 70px;
-  padding-bottom: 14px;
-}
-
-.overlay.minimized .lyrics,
-.overlay.minimized .status {
-  opacity: 0;
-  pointer-events: none;
-  height: 0;
-  overflow: hidden;
-}
-
-.header { 
-  display: flex; 
-  justify-content: space-between; 
-  align-items: flex-start; 
-  margin-bottom: 10px;
-  -webkit-app-region: drag;
-}
-
-#title { 
-  font-weight: 700; 
-  font-size: 13px;
-  line-height: 1.4;
-  flex: 1;
-  margin-right: 6px;
-  color: #fff;
-  text-shadow: 0 2px 6px rgba(0,0,0,0.4);
-  overflow: hidden;
-  white-space: nowrap;
-  max-width: 180px;
-  position: relative;
-}
-
-#title.scrolling {
-  display: block;
-}
-
-#title.scrolling span {
-  display: inline-block;
-  padding-right: 40px;
-  animation: scroll-title 15s linear infinite;
-}
-
-@keyframes scroll-title {
-  0% {
-    transform: translateX(0);
-  }
-  100% {
-    transform: translateX(-100%);
-  }
-}
-
-#controls { 
-  display: flex; 
-  gap: 6px; 
-  -webkit-app-region: no-drag;
-  flex-shrink: 0;
-}
-
-button { 
-  background: rgba(255,255,255,0.06); 
-  border: 1px solid rgba(255,255,255,0.08); 
-  padding: 0; 
-  color: #fff; 
-  border-radius: 9px; 
-  cursor: pointer;
-  font-size: 15px;
-  font-weight: 400;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-  min-width: 32px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: 'Segoe UI Emoji', 'Apple Color Emoji', sans-serif;
-}
-
-button:hover { 
-  background: rgba(29, 185, 84, 0.2); 
-  border-color: rgba(29, 185, 84, 0.4);
-  transform: translateY(-2px) scale(1.05);
-  box-shadow: 0 6px 16px rgba(29, 185, 84, 0.3);
-}
-
-button:active {
-  transform: translateY(0) scale(0.98);
-}
-
-#closeBtn {
-  font-size: 18px;
-  line-height: 1;
-  color: #ff4444;
-}
-
-#closeBtn:hover {
-  background: rgba(255, 68, 68, 0.2);
-  border-color: rgba(255, 68, 68, 0.4);
-  box-shadow: 0 6px 16px rgba(255, 68, 68, 0.3);
-}
-
-.status { 
-  font-size: 10px; 
-  margin-bottom: 10px; 
-  color: #1DB954;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.8px;
-  display: inline-block;
-  padding: 4px 8px;
-  background: rgba(29, 185, 84, 0.12);
-  border-radius: 6px;
-  border: 1px solid rgba(29, 185, 84, 0.25);
-  transition: opacity 0.3s ease, height 0.3s ease;
-}
-
-.lyrics { 
-  overflow-y: auto; 
-  overflow-x: hidden;
-  flex: 1;
-  font-size: 13px; 
-  line-height: 1.6; 
-  padding-right: 6px;
-  color: #e8e8e8;
-  -webkit-app-region: no-drag;
-  margin-top: 6px;
-  cursor: pointer;
-  position: relative;
-  transition: opacity 0.3s ease, height 0.3s ease;
-  min-height: 0;
-}
-
-.lyrics::before {
-  content: 'Tap any line to sync';
+/* The surface is its own layer, so it can fade without fading the text. In the
+   Album theme the cover glows through it, far out of focus. */
+.backdrop {
   position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  font-size: 11px;
-  color: rgba(255,255,255,0.3);
-  pointer-events: none;
-  opacity: 0;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  background: var(--panel);
+  border-radius: 17px;
+  opacity: var(--panel-alpha);
   transition: opacity 0.3s ease;
 }
 
-.lyrics:hover::before {
-  opacity: 1;
+.backdrop img { display: none; }
+
+.overlay[data-theme="album"] .backdrop img {
+  display: block;
+  position: absolute;
+  inset: -30%;
+  width: 160%;
+  height: 160%;
+  object-fit: cover;
+  filter: blur(38px) saturate(1.5) brightness(0.62);
 }
 
-.lyrics div {
-  margin-bottom: 10px;
-  opacity: 0.35;
-  transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-  transform: scale(0.97);
-  padding: 4px 8px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-.lyrics div:hover {
-  opacity: 0.7;
-  background: rgba(255,255,255,0.03);
-  transform: scale(0.99);
-}
-
-.lyrics div.active {
-  opacity: 1;
-  font-weight: 700;
-  transform: scale(1);
-  color: #1DB954;
-  text-shadow: 0 0 25px rgba(29, 185, 84, 0.4);
-  background: rgba(29, 185, 84, 0.08);
-  border: 1px solid rgba(29, 185, 84, 0.2);
-}
-
-.lyrics div.past {
-  opacity: 0.5;
-}
-
-.lyrics div.future {
-  opacity: 0.25;
-}
-
-.lyrics div:empty {
-  margin-bottom: 6px;
-}
-
-/* Custom scrollbar */
-.lyrics::-webkit-scrollbar {
-  width: 6px;
-}
-
-.lyrics::-webkit-scrollbar-track {
-  background: rgba(255,255,255,0.02);
-  border-radius: 10px;
-}
-
-.lyrics::-webkit-scrollbar-thumb {
-  background: rgba(29, 185, 84, 0.2);
-  border-radius: 10px;
-  transition: background 0.2s ease;
-}
-
-.lyrics::-webkit-scrollbar-thumb:hover {
-  background: rgba(29, 185, 84, 0.4);
-}
-
-/* Loading state */
-.lyrics.loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: rgba(255,255,255,0.4);
-  font-style: italic;
-  font-size: 11px;
-}
-
-/* ---- v1.1.0: five controls now share a 280px header, so trim them down ---- */
-#controls button {
-  min-width: 26px;
-  height: 26px;
-  font-size: 13px;
-  border-radius: 7px;
-}
-
-#closeBtn {
-  font-size: 15px;
-}
-
-#clickThroughBtn.active {
-  background: rgba(29, 185, 84, 0.35);
-  border-color: rgba(29, 185, 84, 0.6);
-}
-
-/* ---- first-run Client ID screen ---- */
-.hidden {
-  display: none !important;
-}
-
-.setup {
+/* Keeps white text readable even over a white cover. */
+.overlay[data-theme="album"] .backdrop::after {
   position: absolute;
   inset: 0;
-  background: linear-gradient(145deg, rgba(18,18,24,0.985) 0%, rgba(28,28,38,0.985) 100%);
-  border-radius: inherit;
-  padding: 16px;
-  overflow-y: auto;
-  -webkit-app-region: no-drag;
-  z-index: 10;
+  content: '';
+  background: linear-gradient(oklch(var(--low) / 0.38), oklch(var(--low) / 0.74));
 }
 
-.setup h3 {
-  margin: 0 0 8px;
-  font-size: 15px;
-  color: #1db954;
+/* main.js sizes the window to match each view (HEIGHTS, COMPACT_WIDTH). */
+.overlay[data-view="bar"] { height: 70px; }
+.overlay[data-view="bar"][data-layout="full"] .timeline { visibility: hidden; }
+
+/* Thin backgrounds lose contrast over a busy desktop, so outline the text. */
+.overlay:is([data-opacity="translucent"], [data-opacity="ghost"]) :is(.track, .times, .lyrics) {
+  text-shadow: 0 1px 2px var(--halo), 0 0 6px var(--halo);
 }
 
-.setup p {
-  margin: 6px 0;
-  font-size: 12px;
-  line-height: 1.45;
-  color: rgba(255, 255, 255, 0.75);
+/* Anywhere that is not a control moves the window. */
+.overlay { cursor: grab; }
+.overlay.moving, .overlay.moving * { cursor: grabbing !important; }
+
+/* ---- header ---- */
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex: none;
+  height: 42px;
 }
 
-.setup input {
+.cover {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  overflow: hidden;
+  color: var(--text-2);
+  background: var(--fill);
+  border-radius: 9px;
+  box-shadow: 0 2px 8px oklch(0 0 0 / 0.28);
+}
+
+.cover img {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  box-sizing: border-box;
-  margin: 6px 0;
-  padding: 8px;
-  font-size: 12px;
-  font-family: ui-monospace, monospace;
-  color: #fff;
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 7px;
+  height: 100%;
+  object-fit: cover;
 }
 
-.setup input:focus {
-  outline: none;
-  border-color: rgba(29, 185, 84, 0.6);
+.track { flex: 1; min-width: 0; }
+
+#title, #subtitle {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
-.setup button {
-  width: 100%;
-  height: 32px;
-  font-size: 13px;
+#title { font-size: 14px; font-weight: 650; letter-spacing: -0.005em; }
+#subtitle { font-size: 12px; color: var(--text-2); }
+
+/* The title has the whole row until the pointer arrives. */
+.controls { display: flex; flex: none; margin-right: -5px; }
+
+.overlay:not(.all-buttons, :hover) .controls:not(:focus-within) .icon-btn {
+  display: none;
 }
 
-.setup a {
-  color: #1db954;
-  cursor: pointer;
+/* ---- buttons ---- */
+
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+
+.icon {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-.setup code {
+.icon-btn {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  color: var(--text-2);
+  border-radius: 8px;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.icon-btn:hover { color: var(--text); background: var(--fill); }
+.icon-btn:active { background: var(--fill-strong); }
+.icon-btn:is([aria-pressed="true"], [aria-expanded="true"]) { color: var(--panel-opaque); background: var(--accent); }
+
+.main-btn, .text-btn {
+  padding: 7px 14px;
+  font-weight: 600;
+  border-radius: 9px;
+  transition: background-color 0.15s, filter 0.15s;
+}
+
+.main-btn { color: var(--panel-opaque); background: var(--accent); }
+.main-btn:hover { filter: brightness(1.08); }
+.main-btn:active { filter: brightness(0.94); }
+.text-btn { display: flex; flex: 1; justify-content: center; gap: 8px; padding: 6px 10px; font-size: 12px; background: var(--fill); }
+.text-btn kbd { font: inherit; font-weight: 400; color: var(--text-2); }
+.text-btn:hover { background: var(--fill-strong); }
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---- timeline ---- */
+
+.timeline { flex: none; margin-top: 12px; }
+
+.scrubber { position: relative; height: 20px; margin: -4px 0 -3px; }
+/* drawWave() reads these two colours. */
+#wave { display: block; width: 100%; height: 100%; color: var(--accent); outline: 0 solid var(--fill-strong); }
+
+/* The real control, for the mouse, keyboard and screen readers. */
+#seekBar { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.scrubber:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 6px; }
+
+.times {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 1px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+
+.times > span { width: 34px; }
+#total { text-align: right; }
+
+.transport { display: flex; align-items: center; gap: 6px; }
+.icon.solid { fill: currentColor; stroke: none; }
+.icon.flip { transform: scaleX(-1); }
+.transport .icon-btn { width: 30px; height: 30px; color: var(--text); border-radius: 50%; transition: background-color 0.15s, transform 0.35s cubic-bezier(0.34, 1.8, 0.5, 1); }
+.transport .icon-btn:hover { transform: scale(1.1); }
+.transport .icon-btn:active { transform: scale(0.88); transition-duration: 0.15s, 0.08s; }
+.transport .play { color: var(--panel-opaque); background: var(--accent); }
+.transport .play:hover { color: var(--panel-opaque); background: var(--accent); }
+
+/* ---- lyrics ---- */
+
+.lyrics {
+  flex: 1;
+  min-height: 0;
+  margin: 6px -5px -13px;
+  padding: 10px 0 40px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none; /* the wheel still scrolls; a bar this small is only noise */
+  mask-image: linear-gradient(transparent, #000 22px, #000 calc(100% - 56px), transparent);
+}
+
+/* Every line is laid out at full size and the others are scaled down, so the
+   current one can grow without rewrapping the text around it. */
+.line {
   display: block;
-  margin-top: 4px;
-  padding: 6px;
-  font-size: 10.5px;
-  word-break: break-all;
-  color: #1db954;
-  background: rgba(29, 185, 84, 0.1);
-  border-radius: 5px;
+  width: 100%;
+  padding: 5px;
+  font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  font-size: var(--lyric-size);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.28;
+  text-align: left;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  text-shadow: inherit; /* buttons drop it by default */
+  color: var(--text);
+  opacity: calc(0.78 - var(--away, 4) * 0.13);
+  transform: scale(0.84);
+  transform-origin: 5px center; /* the text edge, so left edges stay lined up */
+  border-radius: 7px;
+  transition: opacity 0.4s ease, color 0.4s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.setup-error {
-  color: #ff6b6b !important;
-  min-height: 14px;
+.overlay[data-align="center"] .line { text-align: center; transform-origin: center; }
+.line.past { opacity: calc(0.62 - var(--away, 4) * 0.11); }
+.line.active { opacity: 1; color: var(--line); transform: none; }
+/* Pointing at the lyrics means reading or choosing a line, so bring them all up. */
+.lyrics:hover .line:not(.active) { opacity: 0.8; }
+.lyrics .line:not(.active):hover { opacity: 1; background: var(--fill); }
+.line:focus-visible { outline-offset: -2px; }
+
+.message {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 14px;
+  height: 100%;
+  padding: 0 14px;
+  text-align: center;
+  text-wrap: balance;
+  color: var(--text-2);
 }
 
-.setup-help {
-  margin-top: 12px !important;
-  font-size: 11px !important;
-  opacity: 0.8;
+/* ---- compact layout: three lines floating over a bar ---- */
+
+.overlay[data-layout="compact"] {
+  position: absolute;
+  bottom: 0; /* the bar stays put while the window grows upwards */
+  flex-direction: column-reverse;
+  width: 420px;
+  transition: none;
 }
 
-/* ---- transparency modes ---- */
-/* Only the panel background changes; text keeps full opacity so it stays
-   readable. Window-level setOpacity() would fade the text too. */
-.overlay[data-opacity="solid"] { --panel-alpha: 0.97; }
-.overlay[data-opacity="translucent"] { --panel-alpha: 0.70; }
-.overlay[data-opacity="ghost"] { --panel-alpha: 0.38; }
+.overlay[data-layout="compact"] .scrubber { height: 14px; margin: 0; }
+.overlay[data-layout="compact"] .panel { inset: 0 0 62px; padding: 13px 13px 6px; }
+.overlay[data-layout="compact"] .times > span { display: none; }
+.overlay[data-layout="compact"] .times { position: absolute; right: 54px; bottom: 18px; margin: 0; }
+.overlay[data-layout="compact"]:not(:has(.timeline[hidden])) .track { margin-right: 104px; }
 
-.overlay[data-opacity="translucent"] { border-color: rgba(255,255,255,0.13); }
-.overlay[data-opacity="ghost"] { border-color: rgba(255,255,255,0.16); }
-
-/* Over a light desktop the thinner backgrounds lose contrast, so lean on a
-   text shadow rather than making the panel opaque again. */
-.overlay[data-opacity="translucent"] .lyrics div,
-.overlay[data-opacity="translucent"] #title,
-.overlay[data-opacity="translucent"] .status {
-  text-shadow: 0 1px 3px rgba(0,0,0,0.85);
+/* The bar's buttons sit side by side here, so none may move when the others appear. */
+.overlay[data-layout="compact"]:not(.all-buttons, :hover) .controls:not(:focus-within) .icon-btn:not([hidden]) {
+  display: grid;
+  opacity: 0;
 }
 
-.overlay[data-opacity="ghost"] .lyrics div,
-.overlay[data-opacity="ghost"] #title,
-.overlay[data-opacity="ghost"] .status {
-  text-shadow: 0 1px 2px rgba(0,0,0,0.95), 0 0 10px rgba(0,0,0,0.75);
+.overlay[data-layout="compact"] .timeline {
+  position: absolute;
+  right: 14px;
+  bottom: 2px;
+  left: 14px;
+  margin: 0;
 }
 
-#opacityBtn.translucent { background: rgba(29,185,84,0.22); }
-#opacityBtn.ghost { background: rgba(29,185,84,0.40); }
-
-/* ---- the setup / login panel must never be clipped ---- */
-/* The JS avoids minimising while these are up; this is the backstop. */
-.overlay.minimized:has(.setup:not(.hidden)) {
-  height: 420px;
-  min-height: 420px;
-  max-height: 420px;
+.overlay[data-view="compact"] {
+  height: 200px;
+  padding: 0;
+  border-width: 0;
 }
 
-.overlay.minimized:has(.setup:not(.hidden)) .lyrics,
-.overlay.minimized:has(.setup:not(.hidden)) .status {
-  opacity: 1;
-  height: auto;
+.overlay[data-view="compact"] .header {
+  height: 70px;
+  padding: 0 14px;
 }
 
-/* The setup panel scrolls if the content ever outgrows the window. */
-.setup {
+.overlay[data-view="compact"] .backdrop {
+  inset: auto 0 0;
+  height: 70px;
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+}
+
+.overlay[data-view="compact"] .lyrics {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  justify-content: flex-end;
+  margin: 0;
+  padding: 0 10px 6px;
+  overflow: hidden;
+  mask-image: none;
+  /* Nothing is behind the words but the desktop, so they carry their own contrast.
+     A filter on the group, because each line clips its own text-shadow to a box. */
+  text-shadow: none;
+  filter: drop-shadow(0 1px 1px var(--halo)) drop-shadow(0 0 3px var(--halo)) drop-shadow(0 0 9px var(--halo));
 }
 
-.setup h3 { flex-shrink: 0; }
+.overlay[data-view="compact"] .line { display: none; flex: none; padding: 3px 5px; }
 
-/* ---- header: title gets the full width, controls reveal on hover ---- */
-/* Six controls laid out inline left the title about 80px in a 280px window.
-   Floating them over the right edge means the title is never squeezed, and
-   they fade in when the pointer is anywhere on the header. */
-.header {
-  position: relative;
+.overlay[data-view="compact"] .line:is(.active, .near) {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+}
+
+.overlay[data-view="compact"] .line.active { -webkit-line-clamp: 2; }
+/* Dimmed, not see-through: a transparent line would vanish over a white window. */
+.overlay[data-view="compact"] .line { opacity: 1; }
+.overlay[data-view="compact"] .line.near { color: color-mix(in oklab, var(--text) 72%, var(--panel-opaque)); }
+.overlay[data-view="compact"] .line.near.past { color: color-mix(in oklab, var(--text) 50%, var(--panel-opaque)); }
+.overlay[data-view="compact"] .lyrics .line.near:hover { color: var(--text); background: none; }
+
+@starting-style {
+  .overlay[data-view="compact"] .line.near { opacity: 0; transform: translateY(12px) scale(0.84); }
+}
+
+/* ---- notices ---- */
+
+.notice {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  left: 12px;
+  display: flex;
   align-items: center;
-}
-
-#controls {
-  position: absolute;
-  right: 0;
-  top: 50%;
-  transform: translateY(-50%) translateX(4px);
-  opacity: 0;
-  pointer-events: none;
-  padding-left: 22px;
-  gap: 4px;
-  transition: opacity 0.18s ease, transform 0.18s ease;
-  /* fade the title out behind the controls rather than letting them collide */
-  background: linear-gradient(to right,
-    rgba(20, 20, 27, 0) 0%,
-    rgba(20, 20, 27, 0.92) 18%,
-    rgba(20, 20, 27, 0.96) 100%);
-}
-
-.header:hover #controls,
-#controls:focus-within {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translateY(-50%) translateX(0);
-}
-
-#controls button {
-  min-width: 24px;
-  height: 24px;
+  gap: 10px;
+  padding: 10px 12px;
   font-size: 12px;
-  border-radius: 6px;
+  background: var(--panel-opaque);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  box-shadow: 0 4px 14px oklch(0 0 0 / 0.35);
 }
 
-#closeBtn { font-size: 14px; }
+.notice span { flex: 1; }
+.overlay[data-layout="compact"] .notice { bottom: 78px; }
 
-/* Controls are hidden until hover, so hint that the header is interactive. */
-.header::after {
-  content: '•••';
+/* ---- settings and first run ---- */
+
+/* Starts below the header, so the window can still be moved and closed. */
+.panel {
   position: absolute;
-  right: 2px;
-  top: 50%;
-  transform: translateY(-50%);
-  font-size: 10px;
-  letter-spacing: 1px;
-  color: rgba(255, 255, 255, 0.28);
-  pointer-events: none;
-  transition: opacity 0.18s ease;
+  inset: 62px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 6px 13px 13px;
+  overflow-y: auto;
+  scrollbar-width: none;
 }
 
-.header:hover::after { opacity: 0; }
+/* An open panel stands in for the lyrics on the same surface, made solid enough to read. */
+.overlay:has(.panel:not([hidden])) { --panel-alpha: 0.98; }
+.overlay:has(.panel:not([hidden])) :is(.lyrics, .notice) { visibility: hidden; }
+.overlay[data-layout="full"]:has(.panel:not([hidden])) .timeline { visibility: hidden; }
 
-#title {
-  max-width: 100%;
-  margin-right: 0;
+.row { display: flex; align-items: center; gap: 6px; min-height: 31px; }
+.row-name { flex: none; width: 80px; font-size: 13px; }
+.row .choices { flex: 1; }
+.panel > label { margin-bottom: 5px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+
+.choices { display: flex; gap: 2px; padding: 2px; background: var(--fill); border-radius: 9px; }
+.choices label { flex: 1; color: var(--text-2); cursor: pointer; }
+.choices input { position: absolute; opacity: 0; pointer-events: none; }
+
+.choices span {
+  display: block;
+  padding: 5px 0;
+  font-size: 12px;
+  text-align: center;
+  border-radius: 7px;
+  transition: background-color 0.15s;
+}
+
+.choices span:hover { background: var(--fill); }
+.choices input:checked + span { font-weight: 650; color: var(--text); background: var(--fill-strong); box-shadow: 0 1px 3px oklch(0 0 0 / 0.2); }
+.choices input:focus-visible + span { outline: 2px solid var(--text); outline-offset: 1px; }
+
+.hint { font-size: 12px; color: var(--text-2); }
+.hint a { color: var(--accent); }
+#settings .hint { margin-top: auto; }
+
+#setup > label { margin-bottom: -5px; }
+
+#setup input {
+  padding: 9px 10px;
+  font: 12px ui-monospace, Consolas, monospace;
+  color: var(--text);
+  caret-color: var(--accent);
+  background: var(--fill);
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+}
+
+#setup input::placeholder { color: var(--text-2); }
+
+#setup code {
+  padding: 8px 10px;
+  font: 11px ui-monospace, Consolas, monospace;
+  user-select: text;
+  cursor: text;
+  background: var(--fill);
+  border-radius: 9px;
+}
+
+.error { font-size: 12px; color: var(--error); }
+.error:empty { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; }
 }

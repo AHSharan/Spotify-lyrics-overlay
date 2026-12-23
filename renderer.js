@@ -1,28 +1,43 @@
 (async function () {
   const API = window.env.API_ORIGIN;
 
-  const authBtn = document.getElementById('authBtn');
-  const logoutBtn = document.getElementById('logoutBtn');
-  const refreshBtn = document.getElementById('refreshBtn');
-  const closeBtn = document.getElementById('closeBtn');
-  const clickThroughBtn = document.getElementById('clickThroughBtn');
-  const opacityBtn = document.getElementById('opacityBtn');
-  const titleEl = document.getElementById('title');
-  const statusEl = document.getElementById('status');
-  const lyricsEl = document.getElementById('lyrics');
+  const byId = function (id) { return document.getElementById(id); };
+  const overlayEl = byId('overlay');
+  const titleEl = byId('title');
+  const subtitleEl = byId('subtitle');
+  const coverEl = byId('cover');
+  const timelineEl = byId('timeline');
+  const seekBar = byId('seekBar');
+  const elapsedEl = byId('elapsed');
+  const totalEl = byId('total');
+  const waveEl = byId('wave');
+  const glowEl = byId('glow');
+  const playBtn = byId('playBtn');
+  const lyricsEl = byId('lyrics');
+  const clickThroughBtn = byId('clickThroughBtn');
+  const settingsBtn = byId('settingsBtn');
+  const settingsEl = byId('settings');
+  const unlockBtn = byId('unlockBtn');
+  const accountEl = byId('account');
+  const accountBtn = byId('accountBtn');
 
-  const setupEl = document.getElementById('setup');
-  const clientIdInput = document.getElementById('clientIdInput');
-  const saveClientIdBtn = document.getElementById('saveClientIdBtn');
-  const setupError = document.getElementById('setupError');
-  const redirectUriHint = document.getElementById('redirectUriHint');
-  const dashboardLink = document.getElementById('dashboardLink');
+  const setupEl = byId('setup');
+  const clientIdInput = byId('clientIdInput');
+  const saveClientIdBtn = byId('saveClientIdBtn');
+  const setupError = byId('setupError');
+  const redirectUriHint = byId('redirectUriHint');
+  const dashboardLink = byId('dashboardLink');
+
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   // ---------- playback / sync state ----------
 
-  let lastTrackId = null;
-  let cachedLyrics = null;
+  let trackKey = null; // the track whose lyrics are on screen or being fetched
+  let lyricsState = 'none'; // none | loading | ready | missing | failed
+  let retryLyricsAt = 0; // when 'failed', the earliest time to try again
   let lyricsLines = [];
+  let lineTimes = null; // ms per line for timed lyrics, null when timing is estimated
+  let activeLine = null; // index last highlighted, null to force a repaint
 
   let currentProgress = 0; // progress_ms as of the last poll
   let lastPollTime = 0; // Date.now() when that poll landed
@@ -33,20 +48,26 @@
   let autoScrollEnabled = true;
   let scrollInterval = null;
 
-  // Polls land every 3s but the tick runs every 300ms, so interpolate between them.
+  // Polls land every 3s but the tick runs far more often, so interpolate between them.
   function effectiveProgress() {
     if (!isPlaying || !lastPollTime) return currentProgress;
-    return currentProgress + (Date.now() - lastPollTime);
+    return Math.min(songDuration, currentProgress + (Date.now() - lastPollTime));
   }
 
   // ---------- first-run setup ----------
+
+  let loggedIn = false;
 
   async function refreshConfig() {
     try {
       const r = await fetch(API + '/api/config');
       const cfg = await r.json();
       redirectUriHint.textContent = cfg.redirectUri;
-      setupEl.classList.toggle('hidden', cfg.hasClientId);
+      setupEl.hidden = cfg.hasClientId;
+      loggedIn = cfg.loggedIn;
+      accountEl.textContent = loggedIn ? 'Logged in' : 'Logged out';
+      accountBtn.textContent = loggedIn ? 'Log Out' : 'Log In';
+      applyLayout();
       return cfg;
     } catch (e) {
       return null;
@@ -66,7 +87,8 @@
         setupError.textContent = j.error || 'Could not save that Client ID.';
         return;
       }
-      setupEl.classList.add('hidden');
+      setupEl.hidden = true;
+      applyLayout();
       fetchAndRender(true);
     } catch (e) {
       setupError.textContent = 'Could not reach the local server.';
@@ -84,296 +106,904 @@
 
   // ---------- controls ----------
 
-  authBtn.addEventListener('click', function () {
+  function logIn() {
     fetch(API + '/login').catch(function () {});
-  });
+  }
 
-  logoutBtn.addEventListener('click', async function () {
+  accountBtn.addEventListener('click', async function () {
+    showSettings(false);
+    if (!loggedIn) {
+      logIn();
+      return;
+    }
     await fetch(API + '/logout', { method: 'POST' }).catch(function () {});
-    lastTrackId = null;
-    cachedLyrics = null;
-    stopAutoScroll();
-    titleEl.textContent = 'Logged out';
-    statusEl.textContent = '—';
-    lyricsEl.textContent = 'Click the 🎵 button to log in again.';
+    showLogin();
   });
 
-  refreshBtn.addEventListener('click', function () {
+  byId('refreshBtn').addEventListener('click', function () {
+    showSettings(false);
     fetchAndRender(true);
   });
 
-  closeBtn.addEventListener('click', function () {
+  byId('closeBtn').addEventListener('click', function () {
     window.close();
   });
 
-  clickThroughBtn.addEventListener('click', async function () {
-    await window.overlay.toggleClickThrough();
+  clickThroughBtn.addEventListener('click', function () {
+    window.overlay.toggleClickThrough();
   });
 
-  // Transparency: only the panel background fades, so lyrics stay legible.
-  // Window-level setOpacity would fade the text along with it.
-  const OPACITY_MODES = ['solid', 'translucent', 'ghost'];
-  const OPACITY_ICONS = { solid: '●', translucent: '◐', ghost: '○' };
-  let opacityMode = 'solid';
+  unlockBtn.addEventListener('click', function () {
+    window.overlay.toggleClickThrough();
+  });
 
-  function applyOpacity(mode) {
-    opacityMode = mode;
-    const overlay = document.querySelector('.overlay');
-    overlay.dataset.opacity = mode;
-    opacityBtn.textContent = OPACITY_ICONS[mode];
-    opacityBtn.classList.remove('translucent', 'ghost');
-    if (mode !== 'solid') opacityBtn.classList.add(mode);
-    opacityBtn.title = 'Transparency: ' + mode + ' (click to cycle)';
+  let clickThrough = false;
+  window.overlay.onClickThroughChanged(function (enabled) {
+    clickThrough = enabled;
+    unlockBtn.hidden = !enabled;
+    settingsBtn.hidden = enabled;
+    if (enabled) {
+      showSettings(false);
+      showNotice('Clicks now pass through. Click the lock to undo.');
+    } else {
+      hideNotice();
+    }
+    paintStatus();
+  });
+
+  // ---------- moving the window ----------
+
+  // Dragging works from anywhere that is not a control. It only begins after a
+  // few pixels, so clicking a lyric line still jumps to it.
+  const NOT_DRAGGABLE = 'input, label, a, code, button:not(.line)';
+  let press = null;
+  let moving = false;
+
+  overlayEl.addEventListener('pointerdown', function (e) {
+    if (e.button !== 0 || e.target.closest(NOT_DRAGGABLE)) return;
+    press = { x: e.clientX, y: e.clientY };
+  });
+
+  overlayEl.addEventListener('pointermove', function (e) {
+    if (!press || moving || Math.hypot(e.clientX - press.x, e.clientY - press.y) < 5) return;
+    moving = true;
+    overlayEl.setPointerCapture(e.pointerId);
+    overlayEl.classList.add('moving');
+    window.overlay.drag(true);
+  });
+
+  function stopMoving() {
+    press = null;
+    if (!moving) return;
+    window.overlay.drag(false);
+    overlayEl.classList.remove('moving');
+    setTimeout(function () { moving = false; }, 0); // after the click this release produces
+  }
+  overlayEl.addEventListener('pointerup', stopMoving);
+  overlayEl.addEventListener('pointercancel', stopMoving);
+  overlayEl.addEventListener('lostpointercapture', stopMoving);
+
+  overlayEl.addEventListener('click', function (e) {
+    if (moving) e.stopPropagation();
+  }, true);
+
+  // ---------- settings ----------
+
+  // Each one is a data attribute on the overlay; styles.css does the rest. The
+  // first choice of each is the default.
+  const SETTINGS = {
+    layout: ['full', 'compact'],
+    theme: ['album', 'dark', 'light'],
+    opacity: ['solid', 'translucent', 'ghost'],
+    size: ['medium', 'small', 'large'],
+    align: ['left', 'center']
+  };
+
+  const LOOK = 2; // raise this when the defaults change enough to be worth showing
+
+  function loadSettings() {
+    let saved = {};
     try {
-      localStorage.setItem('overlay-opacity', mode);
+      saved = JSON.parse(localStorage.getItem('overlay-settings')) || {};
+      // The look was redesigned, so older choices start over; only the layout carries on.
+      if (saved.look !== LOOK) saved = { layout: saved.layout };
     } catch (e) {
-      /* private mode / blocked storage — the default is fine */
+      /* unreadable or blocked storage: use the defaults */
+    }
+    Object.keys(SETTINGS).forEach(function (name) {
+      const known = SETTINGS[name];
+      overlayEl.dataset[name] = known.includes(saved[name]) ? saved[name] : known[0];
+      settingsEl.querySelector(
+        'input[name="' + name + '"][value="' + overlayEl.dataset[name] + '"]'
+      ).checked = true;
+    });
+  }
+
+  settingsEl.addEventListener('change', function (e) {
+    if (!SETTINGS[e.target.name]) return;
+    overlayEl.dataset[e.target.name] = e.target.value;
+    const all = { look: LOOK };
+    Object.keys(SETTINGS).forEach(function (name) { all[name] = overlayEl.dataset[name]; });
+    try {
+      localStorage.setItem('overlay-settings', JSON.stringify(all));
+    } catch (err) {
+      /* applies until the app closes */
+    }
+    if (e.target.name === 'layout') applyLayout();
+    paintStatus();
+    recentre(); // text size and layout move every line
+  });
+
+  function showSettings(open) {
+    settingsEl.hidden = !open;
+    settingsBtn.setAttribute('aria-expanded', String(open));
+    applyLayout();
+  }
+
+  settingsBtn.addEventListener('click', function () {
+    if (settingsEl.hidden) refreshConfig(); // decides whether Log out applies
+    showSettings(settingsEl.hidden);
+  });
+
+  // Clicking away closes settings: on another window, or on the song at the top.
+  window.addEventListener('blur', function () {
+    if (!settingsEl.hidden) showSettings(false);
+  });
+  overlayEl.addEventListener('click', function (e) {
+    if (settingsEl.hidden || e.target.closest('#settings, .controls, .timeline')) return;
+    showSettings(false);
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !settingsEl.hidden) {
+      showSettings(false);
+      settingsBtn.focus();
+    }
+  });
+
+  // ---------- header ----------
+
+  let subtitle = '';
+  let subtitleNote = ''; // why there are no lyrics, when there are none
+
+  function setHeader(title, sub) {
+    titleEl.textContent = title;
+    titleEl.title = title;
+    subtitle = sub || '';
+    subtitleNote = '';
+    paintStatus();
+  }
+
+  // Picks the cover's most prominent colour. Lightness is ignored on purpose:
+  // the stylesheet fixes it, which is what keeps the text readable.
+  function coverColour(img) {
+    const n = 24;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = n;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, n, n);
+    const px = ctx.getImageData(0, 0, n, n).data;
+
+    const buckets = Array.from({ length: 18 }, function () { return { weight: 0, a: 0, b: 0 }; });
+    for (let i = 0; i < px.length; i += 4) {
+      const lab = toOklab(px[i], px[i + 1], px[i + 2]);
+      const chroma = Math.hypot(lab.a, lab.b);
+      if (chroma < 0.03 || lab.L < 0.15) continue; // greys and near-blacks have no useful hue
+      const turn = (Math.atan2(lab.b, lab.a) / (2 * Math.PI) + 1) % 1;
+      const bucket = buckets[Math.floor(turn * 18) % 18];
+      bucket.weight += chroma;
+      bucket.a += lab.a * chroma;
+      bucket.b += lab.b * chroma;
+    }
+
+    const top = buckets.reduce(function (x, y) { return y.weight > x.weight ? y : x; });
+    if (top.weight < n * n * 0.004) return { hue: 280, chroma: 0.008 }; // black and white cover
+    const a = top.a / top.weight;
+    const b = top.b / top.weight;
+    return {
+      hue: ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360,
+      chroma: Math.min(0.08, Math.hypot(a, b) * 0.55)
+    };
+  }
+
+  function toOklab(r, g, b) {
+    const f = function (v) {
+      v /= 255;
+      return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    r = f(r); g = f(g); b = f(b);
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return {
+      L: 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+      a: 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+      b: 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s
+    };
+  }
+
+  function setTint(colour) {
+    document.documentElement.style.setProperty('--hue', colour.hue.toFixed(1));
+    document.documentElement.style.setProperty('--chroma', colour.chroma.toFixed(4));
+  }
+
+  const NO_TINT = { hue: 280, chroma: 0.008 };
+  coverEl.crossOrigin = 'anonymous'; // lets the canvas read the pixels
+
+  coverEl.addEventListener('load', function () {
+    coverEl.hidden = false;
+    glowEl.src = coverEl.src;
+    glowEl.hidden = false;
+    try {
+      setTint(coverColour(coverEl));
+    } catch (e) {
+      setTint(NO_TINT);
+    }
+  });
+  coverEl.addEventListener('error', function () {
+    coverEl.hidden = glowEl.hidden = true;
+    setTint(NO_TINT);
+  });
+
+  function setCover(url) {
+    if (url === (coverEl.getAttribute('src') || null)) return;
+    if (url) {
+      coverEl.src = url;
+      return;
+    }
+    coverEl.removeAttribute('src');
+    coverEl.hidden = glowEl.hidden = true;
+    setTint(NO_TINT);
+  }
+
+  // Spotify lists covers largest first; the middle one is sharp enough here.
+  function coverUrl(item) {
+    const images = (item.album && item.album.images) || item.images || [];
+    const pick = images.filter(function (i) { return !i.width || i.width >= 128; }).pop() || images[0];
+    return pick ? pick.url : null;
+  }
+
+  // ---------- timeline ----------
+
+  function clock(ms) {
+    const s = Math.floor(ms / 1000);
+    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  }
+
+  function paintTimeline() {
+    if (!songDuration) return;
+    const at = effectiveProgress();
+    if (!dragging) {
+      seekBar.value = at;
+    }
+    const text = clock(dragging ? Number(seekBar.value) : at);
+    if (elapsedEl.textContent !== text) elapsedEl.textContent = text;
+  }
+
+  // The played part of the bar is a wave that flows while music plays, lies flat
+  // when it pauses, and swells under the pointer. Every value follows its target
+  // on a spring, which is what makes a drag or a jump feel fluid.
+  const wave = { at: spring(0, 170, 24), swell: spring(0, 260, 17), height: spring(0, 120, 13), phase: 0 };
+  const WAVE_LENGTH = 24;
+  let waveFrame = null;
+  let waveTime = 0;
+  let waveInk = null;
+  let waveInkAge = 0;
+
+  function spring(value, stiffness, damping) {
+    return { value: value, target: value, speed: 0, stiffness: stiffness, damping: damping };
+  }
+
+  function settle(s, dt) {
+    // Small fixed steps, so a slow frame cannot make a spring explode.
+    for (let left = dt; left > 0; left -= 0.008) {
+      const step = Math.min(left, 0.008);
+      s.speed += ((s.target - s.value) * s.stiffness - s.speed * s.damping) * step;
+      s.value += s.speed * step;
     }
   }
 
-  opacityBtn.addEventListener('click', function () {
-    const next = OPACITY_MODES[(OPACITY_MODES.indexOf(opacityMode) + 1) % OPACITY_MODES.length];
-    applyOpacity(next);
+  function resting(s, tolerance) {
+    return Math.abs(s.target - s.value) < tolerance && Math.abs(s.speed) < tolerance;
+  }
+
+  function wakeWave() {
+    if (waveFrame === null && !timelineEl.hidden) waveFrame = requestAnimationFrame(drawWave);
+  }
+
+  function drawWave(now) {
+    waveFrame = null;
+    const width = waveEl.clientWidth;
+    const height = waveEl.clientHeight;
+    if (!width || !songDuration || timelineEl.hidden) return;
+
+    const touched = dragging || seekBar.matches(':hover, :focus-visible');
+    // 30 frames a second is plenty for a slow drift; a hand on the bar gets them all.
+    if (!touched && now - waveTime < 30) {
+      waveFrame = requestAnimationFrame(drawWave);
+      return;
+    }
+    const dt = Math.min(0.05, (now - waveTime) / 1000);
+    waveTime = now;
+
+    const position = dragging ? Number(seekBar.value) : effectiveProgress();
+    wave.at.target = (position / songDuration) * width;
+    wave.swell.target = touched ? 1 : 0;
+    const calm = reducedMotion.matches;
+    wave.height.target = calm ? 0 : dragging ? 3.4 : isPlaying ? (touched ? 2.8 : 2) : 0;
+    settle(wave.at, dt);
+    settle(wave.swell, dt);
+    settle(wave.height, dt);
+    if (calm) wave.at.value = wave.at.target;
+    // A quick drag throws the wave higher, and it settles as the hand slows.
+    const throwUp = calm ? 0 : Math.min(3, Math.abs(wave.at.speed) / 260);
+    wave.phase += dt * (isPlaying ? 16 : 0) + (wave.at.speed * dt) / 6;
+
+    const scale = window.devicePixelRatio || 1;
+    if (waveEl.width !== Math.round(width * scale) || waveEl.height !== Math.round(height * scale)) {
+      waveEl.width = Math.round(width * scale);
+      waveEl.height = Math.round(height * scale);
+    }
+    if (!waveInk || (waveInkAge += 1) > 10) {
+      const style = getComputedStyle(waveEl);
+      waveInk = { played: style.color, rest: style.outlineColor };
+      waveInkAge = 0;
+    }
+
+    const ctx = waveEl.getContext('2d');
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const middle = height / 2;
+    const swell = Math.max(0, wave.swell.value);
+    const thick = 3 + swell * 1.6;
+    const inset = thick / 2;
+    const head = Math.max(inset + 1, Math.min(width - inset - 1, wave.at.value));
+    const amplitude = Math.max(0, wave.height.value) + throwUp;
+
+    if (head + 7 < width - inset) {
+      ctx.strokeStyle = waveInk.rest;
+      ctx.lineWidth = thick;
+      ctx.beginPath();
+      ctx.moveTo(head + 7, middle);
+      ctx.lineTo(width - inset, middle);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = waveInk.played;
+    ctx.lineWidth = thick;
+    ctx.beginPath();
+    for (let x = inset; x < head - 5; x += 1.5) {
+      // Taper towards both ends so the wave grows out of the line.
+      const ease = Math.min(1, (x - inset) / 14, (head - 5 - x) / 14);
+      const y = middle + Math.sin(((x - wave.phase) / WAVE_LENGTH) * 2 * Math.PI) * amplitude * ease;
+      if (x === inset) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    const reach = 4.5 + swell * 3;
+    ctx.lineWidth = 3.5 + swell;
+    ctx.beginPath();
+    ctx.moveTo(head, middle - reach);
+    ctx.lineTo(head, middle + reach);
+    ctx.stroke();
+
+    const still =
+      !isPlaying && !touched &&
+      resting(wave.at, 0.2) && resting(wave.swell, 0.01) && resting(wave.height, 0.02);
+    if (!still) waveFrame = requestAnimationFrame(drawWave);
+  }
+
+  ['pointerenter', 'pointerleave', 'focus', 'blur'].forEach(function (name) {
+    seekBar.addEventListener(name, wakeWave);
   });
 
-  let savedOpacity = 'solid';
-  try {
-    savedOpacity = localStorage.getItem('overlay-opacity') || 'solid';
-  } catch (e) {
-    /* fall through to the default */
+  function paintStatus() {
+    // Keeps every button in view. With one already showing, another appearing on
+    // hover would push it out from under the pointer.
+    overlayEl.classList.toggle('all-buttons', !trackKey || clickThrough || !settingsEl.hidden);
+    if (trackKey) {
+      const label = isPlaying ? 'Pause' : 'Play';
+      if (playBtn.title !== label) {
+        playBtn.title = label;
+        playBtn.setAttribute('aria-label', label);
+        byId('playIcon').setAttribute('href', isPlaying ? '#i-pause' : '#i-play');
+      }
+    }
+    const estimated = lyricsState === 'ready' && !lineTimes;
+    const line = [estimated ? 'Approximate timing' : '', subtitleNote, subtitle].filter(Boolean).join(' · ');
+    if (subtitleEl.textContent !== line) subtitleEl.textContent = subtitleEl.title = line;
+    wakeWave();
   }
-  applyOpacity(OPACITY_MODES.indexOf(savedOpacity) === -1 ? 'solid' : savedOpacity);
 
-  window.overlay.onClickThroughChanged(function (enabled) {
-    clickThroughBtn.classList.toggle('active', enabled);
-    clickThroughBtn.textContent = enabled ? '🚫' : '👆';
-    statusEl.textContent = enabled ? 'Click-through on — Ctrl+Shift+L to exit' : statusEl.textContent;
+  // ---------- controlling Spotify ----------
+
+  let dragging = false;
+  let holdPositionUntil = 0; // Spotify reports the old position for a moment after a jump
+
+  const PROBLEMS = {
+    login: 'Controlling playback needs one more Spotify permission.',
+    premium: 'Spotify only lets Premium accounts control playback.',
+    device: 'Spotify lost track of your player. Press play there, then try again.',
+    spotify: 'Spotify did not accept that. Try again.'
+  };
+
+  // Resolves to true if Spotify accepted; otherwise explains why not.
+  async function sendCommand(path, body) {
+    let reason = 'spotify';
+    try {
+      const r = await fetch(API + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      if (r.ok) return true;
+      reason = (await r.json()).reason;
+    } catch (e) {
+      /* the local server did not answer: the general message fits */
+    }
+    showNotice(PROBLEMS[reason] || PROBLEMS.spotify, reason === 'login');
+    return false;
+  }
+
+  let holdPlayingUntil = 0; // as holdPositionUntil, for play and pause
+
+  playBtn.addEventListener('click', async function () {
+    const at = effectiveProgress();
+    const key = trackKey;
+    setPlaying(!isPlaying, at);
+    holdPlayingUntil = holdPositionUntil = Date.now() + 8000;
+    const accepted = await sendCommand('/api/player', { action: isPlaying ? 'play' : 'pause' });
+    holdPlayingUntil = holdPositionUntil = accepted ? Date.now() + 1500 : 0;
+    if (!accepted && key === trackKey) setPlaying(!isPlaying, effectiveProgress());
+  });
+
+  function setPlaying(playing, at) {
+    currentProgress = at;
+    lastPollTime = Date.now();
+    isPlaying = playing;
+    if (playing) startAutoScroll();
+    else stopAutoScroll();
+    paintStatus();
+  }
+
+  async function skip(action) {
+    if (!(await sendCommand('/api/player', { action: action }))) return;
+    holdPlayingUntil = holdPositionUntil = 0;
+    // Spotify takes a moment to change songs; ask soon instead of waiting for the next poll.
+    [250, 900].forEach(function (delay) {
+      setTimeout(function () { fetchAndRender(false); }, delay);
+    });
+  }
+  byId('nextBtn').addEventListener('click', function () { skip('next'); });
+  byId('prevBtn').addEventListener('click', function () { skip('previous'); });
+
+  async function seekTo(ms) {
+    if (!songDuration) return;
+    const from = effectiveProgress();
+    const key = trackKey;
+    const target = Math.round(Math.max(0, Math.min(songDuration - 500, ms)));
+    movePlayhead(target);
+    holdPositionUntil = Date.now() + 8000;
+
+    if (await sendCommand('/api/seek', { position_ms: target })) {
+      holdPositionUntil = Date.now() + 1500;
+      return;
+    }
+    holdPositionUntil = 0;
+    if (key === trackKey) movePlayhead(from);
+  }
+
+  function movePlayhead(ms) {
+    currentProgress = ms;
+    lastPollTime = Date.now();
+    autoScrollEnabled = true;
+    tick();
+    wakeWave();
+  }
+
+  seekBar.addEventListener('input', function () {
+    dragging = true;
+    paintTimeline();
+    wakeWave();
+  });
+  seekBar.addEventListener('change', function () {
+    dragging = false;
+    seekTo(Number(seekBar.value));
+  });
+
+  let noticeTimer = null;
+  function showNotice(text, offerLogin) {
+    byId('noticeText').textContent = text;
+    byId('noticeBtn').hidden = !offerLogin;
+    byId('notice').hidden = false;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(hideNotice, offerLogin ? 12000 : 6000);
+  }
+  function hideNotice() {
+    byId('notice').hidden = true;
+  }
+  byId('noticeBtn').addEventListener('click', function () {
+    hideNotice();
+    logIn();
   });
 
   // ---------- data ----------
 
-  // Returns a state as well as the data: only 'idle' should collapse the panel.
-  // Collapsing on every non-playing state clipped the setup and login screens,
-  // which are taller than the 70px minimised height.
-  async function fetchCurrent() {
-    try {
-      const r = await fetch(API + '/api/current');
-
-      if (r.status === 428) {
-        setupEl.classList.remove('hidden');
-        await refreshConfig();
-        return { state: 'setup' };
-      }
-      if (r.status === 401) {
-        titleEl.textContent = 'Not logged in';
-        statusEl.textContent = 'Click 🎵';
-        lyricsEl.textContent = 'Press the 🎵 button and authorise with Spotify in your browser.';
-        return { state: 'unauth' };
-      }
-      if (r.status === 204) {
-        titleEl.textContent = 'Nothing playing';
-        statusEl.textContent = '—';
-        lyricsEl.textContent = 'Start playing on Spotify.';
-        return { state: 'idle' };
-      }
-      if (!r.ok) {
-        titleEl.textContent = 'Spotify error';
-        statusEl.textContent = 'Error ' + r.status;
-        lyricsEl.textContent = 'Spotify rejected the request. Try the ↻ button.';
-        return { state: 'error' };
-      }
-      return { state: 'ok', data: await r.json() };
-    } catch (e) {
-      titleEl.textContent = 'Server offline';
-      statusEl.textContent = 'Restart the app';
-      lyricsEl.textContent = 'The local server is not responding.';
-      return { state: 'error' };
-    }
+  function showLogin() {
+    forgetTrack();
+    setHeader('Spotify Lyrics', 'Not logged in');
+    const button = document.createElement('button');
+    button.className = 'main-btn';
+    button.textContent = 'Log In to Spotify';
+    button.addEventListener('click', logIn);
+    showMessage('Your browser will open to approve access.', button);
+    setMinimized(false);
   }
 
-  async function fetchLyrics(artist, track) {
+  // Resolves to the playback state, or null after showing why there is none.
+  async function fetchCurrent() {
+    let r;
     try {
-      const r = await fetch(
-        API + '/api/lyrics?artist=' + encodeURIComponent(artist) + '&track=' + encodeURIComponent(track)
-      );
-      if (r.status !== 200) return null;
-      return await r.json();
+      r = await fetch(API + '/api/current');
+      if (r.ok && r.status !== 204) return { data: await r.json() };
     } catch (e) {
-      return null;
+      return { problem: 'offline' };
+    }
+    if (r.status === 428) return { problem: 'setup' };
+    if (r.status === 401) return { problem: 'login' };
+    if (r.status === 204) return { problem: 'idle' };
+    return { problem: 'spotify' };
+  }
+
+  function showProblem(problem) {
+    // This runs on every poll, so leave a screen that is already right alone:
+    // rebuilding it would drop keyboard focus from its button.
+    if (problem === shownProblem) return;
+
+    if (problem === 'login') {
+      showLogin();
+    } else {
+      forgetTrack();
+      if (problem === 'idle') {
+        setHeader('Nothing playing', 'Play something on Spotify');
+        showMessage('');
+      } else if (problem === 'setup') {
+        setHeader('Spotify Lyrics', 'One-time setup');
+        showMessage('');
+        refreshConfig();
+      } else if (problem === 'spotify') {
+        setHeader('Spotify Lyrics', 'Spotify is not responding');
+        showMessage('Spotify could not be reached. Trying again every few seconds.');
+      } else {
+        setHeader('Spotify Lyrics', 'Stopped');
+        showMessage('Something went wrong inside the app. Close it and open it again.');
+      }
+      // Only an idle player collapses; the rest need room for their message.
+      setMinimized(problem === 'idle');
+    }
+    shownProblem = problem;
+  }
+
+  // Resolves to { lyrics }, { missing: true } or { failed: true }. Only 'failed'
+  // is worth another try; asking again for a song that has no lyrics is not.
+  async function fetchLyrics(item) {
+    const params = new URLSearchParams({ track: item.name, duration_ms: item.duration_ms || 0 });
+    item.artists.forEach(function (a) { params.append('artist', a.name); });
+    try {
+      const r = await fetch(API + '/api/lyrics?' + params);
+      if (r.ok) return { lyrics: await r.json() };
+      return r.status === 404 ? { missing: true } : { failed: true };
+    } catch (e) {
+      return { failed: true };
     }
   }
 
   // ---------- lyric rendering / sync ----------
 
-  function renderLyricsText(text) {
-    lyricsEl.textContent = '';
-    lyricsEl.scrollTop = 0;
+  function showMessage(text, button) {
     lyricsLines = [];
+    lineTimes = null;
+    activeLine = null;
+    lyricsEl.replaceChildren();
+    if (!text) return;
+    const box = document.createElement('div');
+    box.className = 'message';
+    const p = document.createElement('p');
+    p.textContent = text;
+    box.appendChild(p);
+    if (button) box.appendChild(button);
+    lyricsEl.appendChild(box);
+  }
+
+  function renderLyrics(lyrics) {
+    showMessage('');
+    lyricsEl.scrollTop = 0;
     manualSyncOffset = 0;
 
-    text
-      .split('\n')
-      .filter(function (line) {
-        return line.trim();
-      })
-      .forEach(function (line, index) {
-        const p = document.createElement('div');
-        p.textContent = line;
-        p.dataset.index = index;
-        p.addEventListener('click', function (e) {
-          e.stopPropagation();
-          syncFromLine(index);
-        });
-        lyricsEl.appendChild(p);
-        lyricsLines.push(p);
+    // Timed lyrics mark instrumental breaks with an empty line.
+    const lines = lyrics.synced
+      ? lyrics.synced.map(function (l) { return l.text || '♪'; })
+      : lyrics.plain.split('\n').filter(function (line) { return line.trim(); });
+    lineTimes = lyrics.synced ? lyrics.synced.map(function (l) { return l.time; }) : null;
+
+    lines.forEach(function (line, index) {
+      const button = document.createElement('button');
+      button.className = 'line';
+      button.textContent = line;
+      button.tabIndex = -1; // the current line is the one Tab reaches
+      button.addEventListener('click', function () {
+        seekTo(lineStart(index) - manualSyncOffset);
       });
+      button.addEventListener('contextmenu', function (e) {
+        e.preventDefault();
+        syncFromLine(index);
+      });
+      lyricsEl.appendChild(button);
+      lyricsLines.push(button);
+    });
 
     updateLyricSync();
   }
 
-  // Lyrics.ovh gives plain text with no timings, so line position is estimated
-  // from elapsed fraction; tapping a line corrects the estimate.
-  function syncFromLine(lineIndex) {
-    const targetProgress = (lineIndex / lyricsLines.length) * songDuration;
-    manualSyncOffset = targetProgress - effectiveProgress();
+  // Without timestamps a line's position is estimated by spreading the lines
+  // evenly over the song. Right-clicking the line being sung corrects either
+  // kind: a poor estimate, or a recording that starts early or late.
+  function lineStart(index) {
+    return lineTimes ? lineTimes[index] : (index / lyricsLines.length) * songDuration;
+  }
+
+  function syncFromLine(index) {
+    manualSyncOffset = lineStart(index) - effectiveProgress();
     autoScrollEnabled = true;
+    recentre();
+  }
+
+  function recentre() {
+    activeLine = null;
     updateLyricSync();
+  }
+
+  // Index of the line being sung, or -1 before the first one.
+  function currentLine() {
+    const position = Math.max(0, effectiveProgress() + manualSyncOffset);
+    if (!lineTimes) {
+      const fraction = Math.min(1, position / songDuration);
+      return Math.min(lyricsLines.length - 1, Math.floor(fraction * lyricsLines.length));
+    }
+    let index = -1;
+    // The tolerance absorbs rounding, so tapping a line lands on it, not the one before.
+    while (index + 1 < lineTimes.length && lineTimes[index + 1] <= position + 20) index++;
+    return index;
   }
 
   function updateLyricSync() {
     if (!lyricsLines.length || !songDuration) return;
 
-    const adjusted = effectiveProgress() + manualSyncOffset;
-    const percent = Math.max(0, Math.min(1, adjusted / songDuration));
-    const activeIndex = Math.min(lyricsLines.length - 1, Math.floor(percent * lyricsLines.length));
+    const index = currentLine();
+    if (index === activeLine) return;
+    activeLine = index;
 
-    lyricsLines.forEach(function (line, index) {
-      line.classList.remove('active', 'past', 'future');
-      if (index === activeIndex) {
-        line.classList.add('active');
-        if (autoScrollEnabled) {
-          line.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
-      } else if (index < activeIndex) {
-        line.classList.add('past');
-      } else {
-        line.classList.add('future');
-      }
+    lyricsLines.forEach(function (line, i) {
+      line.classList.toggle('active', i === index);
+      line.classList.toggle('past', i < index);
+      line.classList.toggle('near', Math.abs(i - index) === 1); // all compact shows beside the current
+      line.style.setProperty('--away', Math.min(4, Math.abs(i - index)));
+      line.tabIndex = i === Math.max(0, index) ? 0 : -1;
+    });
+
+    if (!autoScrollEnabled || overlayEl.dataset.view === 'compact') return;
+    const line = lyricsLines[Math.max(0, index)];
+    lyricsEl.scrollTo({
+      top: line.offsetTop - lyricsEl.offsetTop - (lyricsEl.clientHeight - line.offsetHeight) * 0.42,
+      behavior: reducedMotion.matches ? 'auto' : 'smooth'
     });
   }
 
+  function tick() {
+    paintTimeline();
+    updateLyricSync();
+  }
+
+  // Up and Down move between lines, Enter jumps to the focused one.
+  lyricsEl.addEventListener('keydown', function (e) {
+    const step = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+    const next = step && lyricsLines[lyricsLines.indexOf(document.activeElement) + step];
+    if (!next) return;
+    e.preventDefault();
+    pauseAutoScroll();
+    next.focus();
+  });
+
   function startAutoScroll() {
-    stopAutoScroll();
-    if (!autoScrollEnabled) return;
-    scrollInterval = setInterval(function () {
-      if (autoScrollEnabled) updateLyricSync();
-    }, 300);
+    if (scrollInterval) return;
+    scrollInterval = setInterval(tick, 100);
   }
 
   function stopAutoScroll() {
-    if (scrollInterval) {
-      clearInterval(scrollInterval);
-      scrollInterval = null;
-    }
+    clearInterval(scrollInterval);
+    scrollInterval = null;
+  }
+
+  // Scrolling by hand pauses the auto-scroll until 4s after the last movement.
+  let resumeScrollTimer = null;
+  function pauseAutoScroll() {
+    autoScrollEnabled = false;
+    clearTimeout(resumeScrollTimer);
+    resumeScrollTimer = setTimeout(function () {
+      autoScrollEnabled = true;
+      recentre();
+    }, 4000);
   }
 
   lyricsEl.addEventListener('wheel', function (e) {
-    if (e.deltaY !== 0) {
-      autoScrollEnabled = false;
-      stopAutoScroll();
-      setTimeout(function () {
-        autoScrollEnabled = true;
-        startAutoScroll();
-      }, 4000);
-    }
+    if (e.deltaY !== 0) pauseAutoScroll();
   });
 
   // ---------- main loop ----------
 
-  async function fetchAndRender(force) {
-    const result = await fetchCurrent();
-    const now = result.state === 'ok' ? result.data : null;
-
-    if (!now || !now.item) {
-      stopAutoScroll();
-      isPlaying = false;
-      titleEl.classList.remove('scrolling');
-      // Only a genuinely idle player collapses the panel. Setup, login and
-      // error states need the full height to show their message.
-      if (result.state === 'idle') {
-        minimizeUI(true);
-      } else {
-        expandUI();
-      }
-      return;
-    }
-
-    const item = now.item;
-    const trackId = item.id;
-    const title = item.name + ' — ' + item.artists.map(function (a) { return a.name; }).join(', ');
-
-    if (title.length > 30) {
-      titleEl.innerHTML = '';
-      const span = document.createElement('span');
-      span.textContent = title + ' • ' + title;
-      titleEl.appendChild(span);
-      titleEl.classList.add('scrolling');
-    } else {
-      titleEl.textContent = title;
-      titleEl.classList.remove('scrolling');
-    }
-
-    statusEl.textContent = now.is_playing ? '▶ Playing' : '⏸ Paused';
-
-    const trackChanged = trackId !== lastTrackId;
-    currentProgress = now.progress_ms || 0;
-    lastPollTime = Date.now();
-    isPlaying = Boolean(now.is_playing);
-    songDuration = item.duration_ms || 0;
-    if (trackChanged) manualSyncOffset = 0;
-
-    if (now.is_playing && !force && !trackChanged && cachedLyrics) {
-      if (!scrollInterval) startAutoScroll();
-      updateLyricSync();
-      expandUI();
-      return;
-    }
-
-    if (!now.is_playing) {
-      stopAutoScroll();
-      updateLyricSync();
-      return;
-    }
-
-    const artist = item.artists.map(function (a) { return a.name; }).join(', ');
-    lyricsEl.textContent = 'Fetching lyrics...';
+  function forgetTrack() {
+    trackKey = null;
+    lyricsState = 'none';
+    isPlaying = false;
+    songDuration = 0;
+    lyricsLines = [];
+    timelineEl.hidden = true;
+    setCover(null);
     stopAutoScroll();
+    paintStatus();
+  }
 
-    const resp = await fetchLyrics(artist, item.name);
-    if (resp && resp.lyrics) {
-      cachedLyrics = resp.lyrics;
-      lastTrackId = trackId;
-      renderLyricsText(resp.lyrics);
-      startAutoScroll();
-      expandUI();
-    } else {
-      cachedLyrics = null;
-      lastTrackId = trackId;
-      lyricsEl.textContent = 'No lyrics available';
-      stopAutoScroll();
-      minimizeUI(false);
+  // Podcasts have no lyrics to look up, so they get the slim bar straight away.
+  function showEpisode(key) {
+    trackKey = key; // also discards any lyrics still on their way
+    lyricsState = 'missing';
+    showMessage('Podcasts have no lyrics.');
+    setMinimized(true);
+  }
+
+  async function loadLyrics(item, key) {
+    trackKey = key;
+    lyricsState = 'loading';
+    manualSyncOffset = 0;
+    showMessage('Finding lyrics…');
+
+    const request = (lyricsRequest += 1);
+    const found = await fetchLyrics(item);
+    // The song may have been skipped while this was in flight; a newer request
+    // owns the panel then, and this answer belongs to the wrong song.
+    if (request !== lyricsRequest || key !== trackKey) return;
+
+    if (found.lyrics && !found.lyrics.instrumental) {
+      lyricsState = 'ready';
+      renderLyrics(found.lyrics);
+      paintStatus();
+      setMinimized(false);
+      return;
     }
+
+    if (found.failed) {
+      lyricsState = 'failed';
+      retryLyricsAt = Date.now() + 30000;
+      showMessage('The lyrics service could not be reached. Trying again in 30 seconds.');
+      // Compact has no room for a message, so its bar carries a short one.
+      subtitleNote = 'Lyrics offline';
+      setMinimized(overlayEl.dataset.layout === 'compact');
+      return;
+    }
+
+    lyricsState = 'missing';
+    showMessage(found.lyrics ? 'This one is instrumental.' : 'No lyrics for this song.');
+    subtitleNote = found.lyrics ? 'Instrumental' : 'No lyrics';
+    setMinimized(true);
   }
 
-  function minimizeUI(isEmpty) {
-    document.querySelector('.overlay').classList.add('minimized');
-    if (isEmpty) lyricsEl.textContent = '';
+  let shownProblem = null;
+  let lyricsRequest = 0;
+  let pollsStarted = 0;
+  let pollApplied = 0;
+  let pollsInFlight = 0;
+
+  async function fetchAndRender(force) {
+    if (pollsInFlight && !force) return; // a slow answer is still coming
+    const poll = (pollsStarted += 1);
+    pollsInFlight += 1;
+    const result = await fetchCurrent();
+    pollsInFlight -= 1;
+    if (poll < pollApplied) return; // overtaken by a manual refresh
+    pollApplied = poll;
+
+    if (result.problem) {
+      showProblem(result.problem);
+      return;
+    }
+    shownProblem = null;
+
+    const now = result.data;
+    const item = now.item;
+    if (!item) {
+      // Spotify reports ads as playing, but with no track.
+      forgetTrack();
+      const kind = now.currently_playing_type;
+      setHeader(
+        kind === 'ad' ? 'Advertisement' : kind === 'episode' ? 'Podcast' : 'No song details',
+        'No lyrics to show'
+      );
+      showMessage('');
+      setMinimized(true);
+      return;
+    }
+
+    const key = item.id || item.uri || item.name; // local files have no id
+    if (key !== trackKey || Date.now() >= holdPositionUntil) {
+      currentProgress = now.progress_ms || 0;
+      lastPollTime = Date.now();
+    }
+    if (key !== trackKey) dragging = false;
+    if (key !== trackKey || Date.now() >= holdPlayingUntil) isPlaying = Boolean(now.is_playing);
+    songDuration = item.duration_ms || 0;
+    seekBar.max = songDuration;
+
+    const retry = lyricsState === 'failed' && Date.now() >= retryLyricsAt;
+    if (force || key !== trackKey || retry) {
+      const isEpisode = item.type === 'episode';
+      setHeader(
+        item.name,
+        isEpisode
+          ? 'Podcast' + (item.show ? ' · ' + item.show.name : '')
+          : item.artists.map(function (a) { return a.name; }).join(', ')
+      );
+      setCover(coverUrl(item));
+      totalEl.textContent = clock(songDuration);
+      timelineEl.hidden = !songDuration;
+      if (isEpisode) showEpisode(key);
+      else loadLyrics(item, key);
+    }
+
+    if (isPlaying) startAutoScroll();
+    else stopAutoScroll();
+    tick();
+    paintStatus();
   }
 
-  function expandUI() {
-    document.querySelector('.overlay').classList.remove('minimized');
+  // ---------- layout ----------
+
+  let minimized = true;
+  let shrinkTimer = null;
+
+  function setMinimized(value) {
+    minimized = value;
+    applyLayout();
   }
 
+  // The window shrinks with the panel. Left at full size, its invisible lower
+  // part would sit on top of other apps and swallow their clicks.
+  function applyLayout() {
+    const compact = overlayEl.dataset.layout === 'compact';
+    let view = 'full';
+    if (settingsEl.hidden && setupEl.hidden) {
+      if (minimized) view = 'bar';
+      else if (compact && trackKey) view = 'compact';
+    }
+
+    clearTimeout(shrinkTimer);
+    if (view === 'bar' && !compact) {
+      shrinkTimer = setTimeout(function () {
+        window.overlay.setLayout(view, compact);
+      }, 340); // after the CSS height transition
+    } else {
+      window.overlay.setLayout(view, compact);
+    }
+
+    if (view === overlayEl.dataset.view) return paintStatus();
+    overlayEl.dataset.view = view;
+    paintStatus();
+    recentre();
+  }
+
+  loadSettings();
   await refreshConfig();
   setInterval(function () {
     fetchAndRender(false);
