@@ -8,11 +8,13 @@
   --chroma: 0;      /* how colourful the panel is, 0 to about 0.08 */
   --panel-alpha: 0.98;
   --lyric-size: 18px;
+  --lyric-font: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
   transition: --hue 0.5s ease, --chroma 0.5s ease; /* songs melt into each other */
 }
 
 /* The panel is lit from the top corner: three steps of one colour. */
 .overlay {
+  --picked: 300; /* the Color theme's hue, set in settings */
   --lit: 0.4 calc(var(--chroma) * 1.25) var(--hue);
   --mid: 0.27 var(--chroma) var(--hue);
   --low: 0.19 calc(var(--chroma) * 0.8) var(--hue);
@@ -52,6 +54,12 @@
   --error: oklch(0.5 0.19 25);
 }
 
+.overlay[data-theme="custom"] {
+  --hue: var(--picked);
+  --chroma: 0.08;
+  --line: var(--accent);
+}
+
 .overlay {
   --panel: radial-gradient(130% 100% at 0% 0%, oklch(var(--lit)), oklch(var(--mid)) 48%, oklch(var(--low)));
   --panel-opaque: oklch(var(--mid));
@@ -59,6 +67,9 @@
 
 .overlay[data-opacity="translucent"] { --panel-alpha: 0.74; }
 .overlay[data-opacity="ghost"] { --panel-alpha: 0.4; }
+.overlay[data-font="serif"] { --lyric-font: Georgia, Cambria, serif; }
+.overlay[data-font="mono"] { --lyric-font: 'Cascadia Mono', Consolas, monospace; }
+.overlay[data-font="hand"] { --lyric-font: 'Segoe Print', 'Comic Sans MS', cursive; }
 .overlay[data-size="small"] { --lyric-size: 15px; }
 .overlay[data-size="large"] { --lyric-size: 22px; }
 
@@ -312,7 +323,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   display: block;
   width: 100%;
   padding: 5px;
-  font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  font-family: var(--lyric-font);
   font-size: var(--lyric-size);
   font-weight: 650;
   letter-spacing: -0.01em;
@@ -349,7 +360,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   color: var(--text-2);
 }
 
-/* ---- compact layout: three lines floating over a bar ---- */
+/* ---- compact layout: three lines above the player, on one card ---- */
 
 .overlay[data-layout="compact"] {
   position: absolute;
@@ -394,8 +405,6 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 }
 
 .overlay[data-view="compact"] .backdrop {
-  inset: auto 0 0;
-  height: 70px;
   border: 1px solid var(--edge);
   border-radius: 18px;
 }
@@ -403,27 +412,17 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .overlay[data-view="compact"] .lyrics {
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
+  justify-content: center;
   margin: 0;
-  padding: 0 10px 6px;
+  padding: 10px 10px 0;
   overflow: hidden;
   mask-image: none;
-  /* A filter on the group, because each line clips its own text-shadow to a box. */
   text-shadow: none;
-  filter: drop-shadow(0 1px 1px var(--halo)) drop-shadow(0 0 4px var(--halo));
 }
 
-/* A soft layer rising from the bar, so what is behind the window does not run
-   into the words. It follows the Background setting. */
-.overlay[data-view="compact"]::before {
-  position: absolute;
-  inset: 0 0 52px;
-  z-index: -1;
-  content: '';
-  background: oklch(var(--low) / calc(var(--panel-alpha) * 0.86));
-  mask-image: linear-gradient(to top, #000 84%, transparent), linear-gradient(to right, transparent, #000 26px calc(100% - 26px), transparent);
-  mask-composite: intersect;
-  pointer-events: none;
+/* A filter on the group, because each line clips its own text-shadow to a box. */
+.overlay[data-view="compact"]:not([data-opacity="solid"]) .lyrics {
+  filter: drop-shadow(0 1px 1px var(--halo)) drop-shadow(0 0 4px var(--halo));
 }
 
 .overlay[data-view="compact"] .line { display: none; flex: none; padding: 3px 5px; }
@@ -476,7 +475,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   display: flex;
   flex-direction: column;
   gap: 9px;
-  padding: 6px 13px 13px;
+  padding: 6px 13px 9px;
   overflow-y: auto;
   scrollbar-width: none;
 }
@@ -486,7 +485,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .overlay:has(.panel:not([hidden])) :is(.lyrics, .notice) { visibility: hidden; }
 .overlay[data-layout="full"]:has(.panel:not([hidden])) .timeline { visibility: hidden; }
 
-.row { display: flex; align-items: center; gap: 6px; min-height: 31px; }
+#settings { gap: 5px; }
+.row { display: flex; align-items: center; gap: 6px; min-height: 29px; }
 .row-name { flex: none; width: 80px; font-size: 13px; }
 .row .choices { flex: 1; }
 .panel > label { margin-bottom: 5px; font-size: 12px; font-weight: 600; color: var(--text-2); }
@@ -497,7 +497,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 
 .choices span {
   display: block;
-  padding: 5px 0;
+  padding: 4px 0;
   font-size: 12px;
   text-align: center;
   border-radius: 7px;
@@ -507,6 +507,35 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .choices span:hover { background: var(--fill); }
 .choices input:checked + span { font-weight: 650; color: var(--text); background: var(--fill-strong); box-shadow: 0 1px 3px oklch(0 0 0 / 0.2); }
 .choices input:focus-visible + span { outline: 2px solid var(--text); outline-offset: 1px; }
+
+/* Each font's name is written in it. */
+.fonts [value="serif"] + span { font-family: Georgia, Cambria, serif; }
+.fonts [value="mono"] + span { font-family: 'Cascadia Mono', Consolas, monospace; }
+.fonts [value="hand"] + span { font-family: 'Segoe Print', 'Comic Sans MS', cursive; line-height: 17px; }
+
+.overlay:not([data-theme="custom"]) .color-row { display: none; }
+
+#hue {
+  flex: 1;
+  min-width: 0;
+  height: 14px;
+  appearance: none;
+  background: linear-gradient(to right in oklch longer hue, oklch(0.72 0.15 0), oklch(0.72 0.15 359));
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+#hue::-webkit-slider-thumb {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  background: oklch(0.72 0.15 var(--picked));
+  border: 3px solid var(--text);
+  border-radius: 50%;
+  box-shadow: 0 1px 4px oklch(0 0 0 / 0.4);
+}
+
+#hue:focus-visible { outline: 2px solid var(--text); outline-offset: 4px; }
 
 .hint { font-size: 12px; color: var(--text-2); }
 .hint a { color: var(--accent); }

@@ -76,7 +76,12 @@
           <label><input type="radio" name="theme" value="album"><span>Album</span></label>
           <label><input type="radio" name="theme" value="dark"><span>Dark</span></label>
           <label><input type="radio" name="theme" value="light"><span>Light</span></label>
+          <label><input type="radio" name="theme" value="custom"><span>Color</span></label>
         </div>
+      </div>
+      <div class="row color-row">
+        <span class="row-name" aria-hidden="true">Color</span>
+        <input id="hue" type="range" min="0" max="359" step="1" aria-label="Color">
       </div>
       <div class="row" role="radiogroup" aria-label="Background">
         <span class="row-name" aria-hidden="true">Background</span>
@@ -84,6 +89,15 @@
           <label><input type="radio" name="opacity" value="solid"><span>Solid</span></label>
           <label><input type="radio" name="opacity" value="translucent"><span>Sheer</span></label>
           <label><input type="radio" name="opacity" value="ghost"><span>Ghost</span></label>
+        </div>
+      </div>
+      <div class="row" role="radiogroup" aria-label="Lyrics font">
+        <span class="row-name" aria-hidden="true">Font</span>
+        <div class="choices fonts">
+          <label><input type="radio" name="font" value="sans"><span>Sans</span></label>
+          <label><input type="radio" name="font" value="serif"><span>Serif</span></label>
+          <label><input type="radio" name="font" value="mono"><span>Mono</span></label>
+          <label><input type="radio" name="font" value="hand"><span>Hand</span></label>
         </div>
       </div>
       <div class="row" role="radiogroup" aria-label="Text size">

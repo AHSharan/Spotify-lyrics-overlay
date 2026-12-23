@@ -232,13 +232,22 @@
   // first choice of each is the default.
   const SETTINGS = {
     layout: ['full', 'compact'],
-    theme: ['album', 'dark', 'light'],
+    theme: ['album', 'dark', 'light', 'custom'],
     opacity: ['solid', 'translucent', 'ghost'],
+    font: ['sans', 'serif', 'mono', 'hand'],
     size: ['medium', 'small', 'large'],
     align: ['left', 'center']
   };
 
   const LOOK = 2; // raise this when the defaults change enough to be worth showing
+
+  // The colour of the Color theme, as an angle on the colour wheel.
+  const hueEl = byId('hue');
+
+  function setHue(value) {
+    hueEl.value = value;
+    overlayEl.style.setProperty('--picked', hueEl.value);
+  }
 
   function loadSettings() {
     let saved = {};
@@ -256,21 +265,32 @@
         'input[name="' + name + '"][value="' + overlayEl.dataset[name] + '"]'
       ).checked = true;
     });
+    setHue(Number.isFinite(saved.hue) ? saved.hue : 300);
   }
 
-  settingsEl.addEventListener('change', function (e) {
-    if (!SETTINGS[e.target.name]) return;
-    overlayEl.dataset[e.target.name] = e.target.value;
-    const all = { look: LOOK };
+  function saveSettings() {
+    const all = { look: LOOK, hue: Number(hueEl.value) };
     Object.keys(SETTINGS).forEach(function (name) { all[name] = overlayEl.dataset[name]; });
     try {
       localStorage.setItem('overlay-settings', JSON.stringify(all));
     } catch (err) {
       /* applies until the app closes */
     }
+  }
+
+  hueEl.addEventListener('input', function () {
+    setHue(hueEl.value);
+    paintStatus();
+  });
+  hueEl.addEventListener('change', saveSettings);
+
+  settingsEl.addEventListener('change', function (e) {
+    if (!SETTINGS[e.target.name]) return;
+    overlayEl.dataset[e.target.name] = e.target.value;
+    saveSettings();
     if (e.target.name === 'layout') applyLayout();
     paintStatus();
-    recentre(); // text size and layout move every line
+    recentre(); // font, text size and layout move every line
   });
 
   function showSettings(open) {

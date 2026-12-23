@@ -10,8 +10,8 @@ open it, play a song. No account or setup needed.
 ![The overlay following a song line by line, jumping to a clicked line, changing colour with the next song, and in compact mode](docs/demo.gif)
 
 - Lyrics follow the song line by line; click a line to jump there
-- Colours come from the album cover
-- Compact mode: three lines over a slim bar, as wide as you like
+- Colours come from the album cover, or pick your own; four fonts
+- Compact mode: three lines and the player on one small card, as wide as you like
 - Click-through mode, so it never gets in the way of your work
 - Plain JavaScript and Electron, no framework, easy to change
 
@@ -68,9 +68,10 @@ then tries the Spotify app on this PC instead.
 
 | Setting | Choices |
 | --- | --- |
-| Layout | **Full**, or **Compact**: the last, current and next line floating over a slim bar |
-| Theme | **Album** (coloured by the current cover), **Dark**, **Light** |
+| Layout | **Full**, or **Compact**: the last, current and next line above the player |
+| Theme | **Album** (coloured by the current cover), **Dark**, **Light**, **Color** (any colour you pick with the slider) |
 | Background | **Solid**, **Sheer**, **Ghost** — only the panel fades, never the text |
+| Font | **Sans**, **Serif**, **Mono**, **Hand**, for the lyrics |
 | Text size | **S**, **M**, **L** |
 | Position | **Left**, **Center** |
 
