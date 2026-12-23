@@ -1,0 +1,48 @@
+# How the downloads are made. `npm run build:win` and `npm run build:mac` read this.
+appId: com.ahsharan.spotify-lyrics-overlay # changing it would install a second copy beside the old one
+productName: Spotify Lyrics Overlay
+
+directories:
+  output: dist
+  buildResources: build
+
+files:
+  - src/**
+  - package.json
+
+# PowerShell and osascript cannot read files inside the app's archive.
+asarUnpack:
+  - src/media/windows.ps1
+  - src/media/mac.js
+
+win:
+  target: nsis
+  icon: build/icon.ico
+  signExecutable: false
+  artifactName: Spotify-Lyrics-Overlay-Windows-${version}.${ext}
+  files:
+    - '!src/media/mac.js'
+
+nsis:
+  oneClick: true
+  perMachine: false
+  runAfterFinish: true
+  createDesktopShortcut: true
+
+mac:
+  # One download for both Apple silicon and Intel.
+  target:
+    - target: dmg
+      arch: universal
+  icon: build/icon.png
+  category: public.app-category.music
+  artifactName: Spotify-Lyrics-Overlay-Mac-${version}.${ext}
+  # Signed without an Apple account. With no signature at all, macOS calls the app
+  # damaged instead of offering "Open Anyway".
+  identity: '-'
+  hardenedRuntime: false
+  extendInfo:
+    LSUIElement: true # an overlay needs no Dock icon
+    NSAppleEventsUsageDescription: This lets the overlay see which song Spotify is playing, and pause or skip it.
+  files:
+    - '!src/media/windows.ps1'

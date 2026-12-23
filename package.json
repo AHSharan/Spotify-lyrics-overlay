@@ -1,16 +1,16 @@
 {
   "name": "electron-spotify-lyrics",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Live, timed lyrics for Spotify, floating over everything else",
-  "main": "main.js",
+  "main": "src/main.js",
   "engines": {
     "node": ">=18"
   },
   "scripts": {
     "start": "electron .",
     "test": "node --test",
-    "build": "electron-builder --publish never",
-    "build:win": "electron-builder --win --publish never"
+    "build:win": "electron-builder --win --publish never",
+    "build:mac": "electron-builder --mac --publish never"
   },
   "author": "Sharan",
   "license": "MIT",
@@ -21,40 +21,5 @@
   "devDependencies": {
     "electron": "^44.4.1",
     "electron-builder": "^26.15.3"
-  },
-  "build": {
-    "appId": "com.ahsharan.spotify-lyrics-overlay",
-    "productName": "Spotify Lyrics Overlay",
-    "directories": {
-      "output": "dist",
-      "buildResources": "build"
-    },
-    "files": [
-      "main.js",
-      "preload.js",
-      "server.js",
-      "lyrics.js",
-      "media.js",
-      "media.ps1",
-      "renderer.html",
-      "renderer.js",
-      "styles.css",
-      "package.json",
-      "node_modules/**"
-    ],
-    "win": {
-      "target": "nsis",
-      "icon": "build/icon.ico",
-      "signExecutable": false
-    },
-    "nsis": {
-      "oneClick": true,
-      "perMachine": false,
-      "runAfterFinish": true,
-      "createDesktopShortcut": true
-    },
-    "asarUnpack": [
-      "media.ps1"
-    ]
   }
 }

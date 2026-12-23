@@ -68,8 +68,8 @@
 .overlay[data-opacity="translucent"] { --panel-alpha: 0.74; }
 .overlay[data-opacity="ghost"] { --panel-alpha: 0.4; }
 .overlay[data-font="serif"] { --lyric-font: Georgia, Cambria, serif; }
-.overlay[data-font="mono"] { --lyric-font: 'Cascadia Mono', Consolas, monospace; }
-.overlay[data-font="hand"] { --lyric-font: 'Segoe Print', 'Comic Sans MS', cursive; }
+.overlay[data-font="mono"] { --lyric-font: 'Cascadia Mono', 'SF Mono', Menlo, Consolas, monospace; }
+.overlay[data-font="hand"] { --lyric-font: 'Segoe Print', 'Bradley Hand', 'Comic Sans MS', cursive; }
 .overlay[data-size="small"] { --lyric-size: 15px; }
 .overlay[data-size="large"] { --lyric-size: 22px; }
 
@@ -510,8 +510,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 
 /* Each font's name is written in it. */
 .fonts [value="serif"] + span { font-family: Georgia, Cambria, serif; }
-.fonts [value="mono"] + span { font-family: 'Cascadia Mono', Consolas, monospace; }
-.fonts [value="hand"] + span { font-family: 'Segoe Print', 'Comic Sans MS', cursive; line-height: 17px; }
+.fonts [value="mono"] + span { font-family: 'Cascadia Mono', 'SF Mono', Menlo, Consolas, monospace; }
+.fonts [value="hand"] + span { font-family: 'Segoe Print', 'Bradley Hand', 'Comic Sans MS', cursive; line-height: 17px; }
 
 .overlay:not([data-theme="custom"]) .color-row { display: none; }
 

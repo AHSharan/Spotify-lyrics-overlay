@@ -1,5 +1,6 @@
 // Express server: playback and lyrics endpoints. A connected Spotify account (PKCE
-// OAuth) comes first, as it follows every device; Windows is the backup without one.
+// OAuth) comes first, as it follows every device; the Spotify app on this computer is
+// the backup without one.
 // Exports start({ userDataDir, openExternal }) — does NOT listen at import time.
 require('dotenv').config(); // developer convenience only; absent in a packaged app
 const express = require('express');
@@ -7,7 +8,7 @@ const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 const { findLyrics } = require('./lyrics.js');
-const media = require('./media.js');
+const media = require('./media');
 
 const PORT_CANDIDATES = [8888, 8889, 8890];
 // Without additional_types, Spotify reports a podcast as playing but leaves out what it is.
@@ -273,16 +274,16 @@ function buildApp() {
     res.json({ ok: true });
   });
 
-  let usingWindows = false; // where the last answer came from, so commands follow it
+  let usingDesktop = false; // where the last answer came from, so commands follow it
 
-  // Answers from Windows if it can; otherwise with the given status.
+  // Answers from the Spotify app here if it can; otherwise with the given status.
   function answerLocally(res, status, error) {
     const local = media.current('http://127.0.0.1:' + activePort + '/api/cover/');
-    usingWindows = Boolean(local);
+    usingDesktop = Boolean(local);
     if (local) return res.json(local);
     // Nobody has to connect, so with Spotify closed there is simply nothing playing.
     const optional = media.isAvailable() && (status === 401 || status === 428);
-    if (optional) return res.status(204).end();
+    if (optional) return res.status(media.isBlocked() ? 423 : 204).end();
     res.status(status).json({ error: error });
   }
 
@@ -305,7 +306,7 @@ function buildApp() {
       }
       if (!r.ok) return answerLocally(res, 502, 'Spotify returned ' + r.status);
 
-      usingWindows = false;
+      usingDesktop = false;
       if (r.status === 204) return res.status(204).end(); // real 204: nothing playing
       res.json(await r.json());
     } catch (e) {
@@ -318,7 +319,7 @@ function buildApp() {
   // act on: login, premium, device or spotify.
   async function command(res, method, action) {
     const [name, position] = action.split('?position_ms=');
-    if (usingWindows) {
+    if (usingDesktop) {
       const accepted = await media.command(name, position);
       return accepted ? res.json({ ok: true }) : res.status(502).json({ reason: 'spotify' });
     }

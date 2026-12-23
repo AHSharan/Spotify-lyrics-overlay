@@ -3,6 +3,8 @@ const { app, BrowserWindow, ipcMain, shell, screen, globalShortcut } = require('
 const path = require('path');
 const fs = require('fs');
 
+const IS_MAC = process.platform === 'darwin';
+
 // Kept tight to the panel. Any larger and the transparent margin becomes an
 // invisible click-catcher over whatever is underneath, which is worse than the
 // drop shadow it would buy room for — so the panel uses a border, not a shadow.
@@ -137,6 +139,8 @@ function createWindow(port) {
       resizable: false,
       minimizable: false,
       maximizable: false,
+      hasShadow: !IS_MAC, // macOS would leave shadows of old lyrics behind
+      acceptFirstMouse: true, // on a Mac, the first click would only focus the window
       webPreferences: {
         nodeIntegration: false,
         contextIsolation: true,
@@ -156,6 +160,12 @@ function createWindow(port) {
 // "Show desktop" (Win+D, or a three-finger swipe down) puts every window away,
 // always-on-top or not. An overlay should survive that, so put it back.
 function stayPinned() {
+  if (IS_MAC) {
+    mainWindow.setAlwaysOnTop(true, 'screen-saver');
+    mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    return;
+  }
+
   function pin() {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -315,6 +325,8 @@ function setClickThrough(enabled) {
 // ---------- lifecycle ----------
 
 app.whenReady().then(async function () {
+  if (IS_MAC) app.dock.hide(); // the installed app never shows one; this is for npm start
+
   try {
     const result = await require('./server.js').start({
       userDataDir: app.getPath('userData'),
@@ -356,25 +368,26 @@ app.whenReady().then(async function () {
     if (/^[A-Za-z0-9]{22}$/.test(song.id) && ['track', 'episode'].includes(song.type)) {
       return shell.openExternal('https://open.spotify.com/' + song.type + '/' + song.id);
     }
-    // Windows does not say which song it is, so look it up in the Spotify app.
+    // Without an account, Windows does not say which song it is, so look it up in the Spotify app.
     return shell.openExternal('spotify:search:' + encodeURIComponent(String(song.search).slice(0, 200)));
+  });
+
+  // Only macOS has this one.
+  ipcMain.handle('open-permissions', function () {
+    shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Automation');
   });
 
   globalShortcut.register('CommandOrControl+Shift+L', function () {
     setClickThrough(!clickThrough);
   });
-
-  app.on('activate', function () {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow(8888);
-  });
 });
 
 app.on('window-all-closed', function () {
-  if (process.platform !== 'darwin') app.quit();
+  app.quit(); // on a Mac too: it has no Dock icon to bring the overlay back from
 });
 
 app.on('will-quit', function () {
   globalShortcut.unregisterAll();
-  require('./media.js').stop();
+  require('./media').stop();
   if (httpServer) httpServer.close();
 });

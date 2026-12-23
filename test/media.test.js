@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { takeState, positionOf } = require('../media.js');
+const { takeState, positionOf } = require('../src/media');
 
 const song = function (title, extra) {
   return Object.assign(

@@ -1,13 +1,31 @@
-// What Spotify's desktop app is playing, read from Windows itself. It is the backup
-// for anyone who has not connected their account, so the overlay works right after
-// installing. media.ps1 does the talking to Windows.
-const { spawn } = require('child_process');
+// What Spotify's desktop app is playing, without an account. It is the backup for
+// anyone who has not connected one, so the overlay works right after installing.
+// Each system has its own helper: windows.ps1 asks Windows, mac.js asks Spotify.
+const { spawn, execFile } = require('child_process');
 const crypto = require('crypto');
 const path = require('path');
 const readline = require('readline');
 
-// PowerShell cannot open a file inside the packaged app's archive.
-const SCRIPT = path.join(__dirname, 'media.ps1').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
+// Other programs cannot open a file inside the packaged app's archive.
+function script(name) {
+  return path.join(__dirname, name).replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
+}
+
+const HELPERS = {
+  win32: {
+    program: 'powershell.exe',
+    args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script('windows.ps1')],
+    command: commandByLine
+  },
+  darwin: {
+    program: '/usr/bin/osascript',
+    args: ['-l', 'JavaScript', script('mac.js'), 'watch', String(process.pid)],
+    command: commandByProcess
+  }
+};
+const helper = HELPERS[process.platform];
+
+const COMMAND_TIMEOUT_MS = 5000;
 const START_TIMEOUT_MS = 8000;
 const MAX_RESTARTS = 3;
 
@@ -79,11 +97,7 @@ function onLine(line) {
 }
 
 function launch() {
-  child = spawn(
-    'powershell.exe',
-    ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', SCRIPT],
-    { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }
-  );
+  child = spawn(helper.program, helper.args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
   readline.createInterface({ input: child.stdout }).on('line', onLine);
   let problem = '';
   child.stderr.on('data', function (d) { problem = (problem + d).slice(-500); });
@@ -106,11 +120,11 @@ function launch() {
   }
 }
 
-// Resolves to whether Windows can tell us what Spotify plays.
+// Resolves to whether this computer can tell us what Spotify plays.
 function start() {
   if (ready) return ready;
   ready = new Promise(function (resolve) { announce = resolve; });
-  if (process.platform !== 'win32') settle(false);
+  if (!helper) settle(false);
   else {
     launch();
     setTimeout(function () { if (available === null) settle(false); }, START_TIMEOUT_MS).unref();
@@ -120,7 +134,9 @@ function start() {
 
 function stop() {
   stopped = true;
-  if (child) child.stdin.end(); // the script exits when its input closes
+  if (!child) return;
+  child.stdin.end(); // windows.ps1 exits when its input closes
+  if (process.platform === 'darwin') child.kill();
 }
 
 // The same shape Spotify's own API answers with, or null if the
@@ -128,15 +144,19 @@ function stop() {
 function current(coverBase) {
   const now = Date.now();
   if (!state.running || !state.title) return null;
-  const images = cover && cover.song === songKey(state) ? [{ url: coverBase + cover.id, width: 300 }] : [];
+  let images = [];
+  if (state.cover) images = [{ url: state.cover.replace(/^http:/, 'https:'), width: 640 }];
+  else if (cover && cover.song === songKey(state)) images = [{ url: coverBase + cover.id, width: 300 }];
+  // Only the Mac helper knows Spotify's own id for the song.
+  const [, type, id] = /^spotify:(track|episode):([A-Za-z0-9]{22})$/.exec(state.uri || '') || [];
   return {
-    source: 'windows',
+    source: 'desktop',
     is_playing: state.playing,
     progress_ms: Math.round(positionOf(state, now)),
-    currently_playing_type: 'track',
+    currently_playing_type: type || 'track',
     item: {
-      id: 'windows:' + songKey(state),
-      type: 'track',
+      id: id || 'desktop:' + songKey(state),
+      type: type || 'track',
       name: state.title,
       // Joining these again gives back the original, even for "Tyler, The Creator".
       artists: (state.artist || 'Unknown artist').split(', ').map(function (name) { return { name: name }; }),
@@ -153,15 +173,28 @@ function coverBytes(id) {
 // Resolves to whether Spotify accepted it.
 function command(action, value) {
   if (!child || !state.running) return Promise.resolve(false);
+  return helper.command(action, value);
+}
+
+function commandByLine(action, value) {
   const id = nextId;
   nextId += 1;
   return new Promise(function (resolve) {
-    const timer = setTimeout(function () { waiting.delete(id); resolve(false); }, 5000);
+    const timer = setTimeout(function () { waiting.delete(id); resolve(false); }, COMMAND_TIMEOUT_MS);
     waiting.set(id, function (answer) {
       clearTimeout(timer);
       resolve(Boolean(answer.ok));
     });
     child.stdin.write(id + ' ' + action + (value === undefined ? '' : ' ' + value) + '\n');
+  });
+}
+
+// osascript cannot listen while it watches, so each command gets one of its own.
+function commandByProcess(action, value) {
+  const args = ['-l', 'JavaScript', script('mac.js'), action];
+  if (value !== undefined) args.push(String(value));
+  return new Promise(function (resolve) {
+    execFile(helper.program, args, { timeout: COMMAND_TIMEOUT_MS }, function (error) { resolve(!error); });
   });
 }
 
@@ -172,6 +205,8 @@ module.exports = {
   command: command,
   coverBytes: coverBytes,
   isAvailable: function () { return available === true; },
+  // macOS asks whether this app may control Spotify, and the answer was no.
+  isBlocked: function () { return state.blocked === true; },
   takeState: takeState,
   positionOf: positionOf
 };

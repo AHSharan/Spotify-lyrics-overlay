@@ -58,7 +58,7 @@
 
   let loggedIn = false;
   let hasClientId = false;
-  let needsLogin = false; // only where Windows cannot tell us what is playing
+  let needsLogin = false; // only where this computer cannot tell us what is playing
 
   async function refreshConfig() {
     try {
@@ -739,6 +739,7 @@
     if (r.status === 428) return { problem: 'setup' };
     if (r.status === 401) return { problem: 'login' };
     if (r.status === 204) return { problem: 'idle' };
+    if (r.status === 423) return { problem: 'blocked' };
     return { problem: 'spotify' };
   }
 
@@ -758,6 +759,13 @@
         setHeader('Spotify Lyrics', 'One-time setup');
         showMessage('');
         refreshConfig();
+      } else if (problem === 'blocked') {
+        setHeader('Spotify Lyrics', 'Needs your permission');
+        const button = document.createElement('button');
+        button.className = 'main-btn';
+        button.textContent = 'Open System Settings';
+        button.addEventListener('click', window.overlay.openPermissions);
+        showMessage('To see the current song, turn on Spotify for this app under Automation.', button);
       } else if (problem === 'spotify') {
         setHeader('Spotify Lyrics', 'Spotify is not responding');
         showMessage('Spotify could not be reached. Trying again every few seconds.');
@@ -985,7 +993,7 @@
     setMinimized(true);
   }
 
-  let fromWindows = false; // asking Windows is instant, so it can be asked often
+  let fromDesktop = false; // asking the app on this computer is instant, so it can be asked often
   let songSeenAt = 0;
   let shownProblem = null;
 
@@ -1029,9 +1037,9 @@
 
     const now = result.data;
     // A change of source means the account was connected or dropped.
-    if (fromWindows !== (now.source === 'windows')) refreshConfig();
-    fromWindows = now.source === 'windows';
-    if (fromWindows) suggestConnecting();
+    if (fromDesktop !== (now.source === 'desktop')) refreshConfig();
+    fromDesktop = now.source === 'desktop';
+    if (fromDesktop) suggestConnecting();
     const item = now.item;
     if (!item) {
       // Spotify reports ads as playing, but with no track.
@@ -1060,7 +1068,7 @@
     // than blinking to grey and back.
     if (key !== trackKey) songSeenAt = Date.now();
     const cover = coverUrl(item);
-    if (cover || !fromWindows || Date.now() - songSeenAt > 2500) setCover(cover);
+    if (cover || !fromDesktop || Date.now() - songSeenAt > 2500) setCover(cover);
     const retry = lyricsState === 'failed' && Date.now() >= retryLyricsAt;
     if (force || key !== trackKey || retry) {
       const isEpisode = item.type === 'episode';
@@ -1118,12 +1126,17 @@
     recentre();
   }
 
+  if (window.env.IS_MAC) {
+    settingsEl.querySelector('kbd').textContent = '⌘⇧L';
+    byId('unlockBtn').title = 'Make the overlay clickable again (⌘⇧L)';
+  }
+
   loadSettings();
   await refreshConfig();
   fetchAndRender(true);
   let lastPoll = Date.now();
   setInterval(function () {
-    if (Date.now() - lastPoll < (fromWindows || (!loggedIn && !needsLogin) ? 450 : 2950)) return;
+    if (Date.now() - lastPoll < (fromDesktop || (!loggedIn && !needsLogin) ? 450 : 2950)) return;
     lastPoll = Date.now();
     fetchAndRender(false);
   }, 500);
