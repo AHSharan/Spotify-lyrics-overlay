@@ -174,7 +174,7 @@
 
   // Dragging works from anywhere that is not a control. It only begins after a
   // few pixels, so clicking a lyric line still jumps to it.
-  const NOT_DRAGGABLE = 'input, label, a, code, button:not(.line)';
+  const NOT_DRAGGABLE = 'input, select, label, a, code, button:not(.line)';
   let press = null;
   let moving = false;
 
@@ -234,7 +234,7 @@
     layout: ['full', 'compact'],
     theme: ['album', 'dark', 'light', 'custom'],
     opacity: ['solid', 'translucent', 'ghost'],
-    font: ['sans', 'serif', 'mono', 'hand'],
+    font: ['sans', 'serif', 'mono', 'hand', 'other'],
     size: ['medium', 'small', 'large'],
     align: ['left', 'center']
   };
@@ -248,6 +248,80 @@
     hueEl.value = value;
     overlayEl.style.setProperty('--picked', hueEl.value);
   }
+
+  // The font behind Other: any that is installed on this computer. If it is
+  // uninstalled later, styles.css falls back to Sans.
+  const NOT_FOR_TEXT = /wingdings|webdings|marlett|symbol|emoji|icons|mdl2|mt extra|ms outlook/i;
+  const fontPicker = byId('fontPicker');
+  const fontSearch = byId('fontSearch');
+  const fontList = byId('fontList');
+  let otherFont = '';
+  let installedFonts = [];
+
+  function setOtherFont(name) {
+    otherFont = name;
+    overlayEl.style.setProperty('--other-font', name ? JSON.stringify(name) : 'system-ui');
+    byId('pickedFont').textContent = name || 'Choose…';
+  }
+
+  function listFonts() {
+    const wanted = fontSearch.value.trim().toLowerCase();
+    const found = installedFonts.filter(function (name) { return name.toLowerCase().includes(wanted); });
+    fontList.replaceChildren.apply(fontList, found.map(function (name) {
+      const option = new Option(name, name, false, name === otherFont);
+      option.style.fontFamily = JSON.stringify(name);
+      return option;
+    }));
+    fontList.hidden = !found.length;
+    byId('fontStatus').textContent = found.length ? '' : 'No font with that name.';
+  }
+
+  async function showFontPicker(open) {
+    fontPicker.hidden = !open;
+    if (!open) return;
+    fontSearch.value = '';
+    fontSearch.focus();
+    if (installedFonts.length) listFonts();
+    else byId('fontStatus').textContent = 'Looking for your fonts…';
+    try {
+      const faces = await window.queryLocalFonts();
+      installedFonts = Array.from(new Set(faces.map(function (face) { return face.family; })))
+        .filter(function (name) { return !NOT_FOR_TEXT.test(name); })
+        .sort(function (a, b) { return a.localeCompare(b); });
+      listFonts();
+    } catch (e) {
+      byId('fontStatus').textContent = 'Your fonts could not be read.';
+    }
+  }
+
+  function pickFont(name) {
+    setOtherFont(name);
+    saveSettings();
+    recentre();
+  }
+
+  function closeFontPicker() {
+    showFontPicker(false);
+    byId('pickFontBtn').focus();
+  }
+
+  byId('pickFontBtn').addEventListener('click', function () { showFontPicker(true); });
+  fontSearch.addEventListener('input', listFonts);
+  fontList.addEventListener('change', function () { pickFont(fontList.value); });
+  fontList.addEventListener('click', function (e) {
+    if (e.target.tagName === 'OPTION') closeFontPicker();
+  });
+  fontPicker.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') {
+      e.stopPropagation(); // back to settings, rather than out of them
+      closeFontPicker();
+    } else if (e.key === 'ArrowDown' && e.target === fontSearch) {
+      fontList.focus();
+    } else if (e.key === 'Enter' && fontList.options.length) {
+      if (e.target === fontSearch) pickFont(fontList.options[0].value);
+      closeFontPicker();
+    }
+  });
 
   function loadSettings() {
     let saved = {};
@@ -266,10 +340,11 @@
       ).checked = true;
     });
     setHue(Number.isFinite(saved.hue) ? saved.hue : 300);
+    setOtherFont(typeof saved.otherFont === 'string' ? saved.otherFont : '');
   }
 
   function saveSettings() {
-    const all = { look: LOOK, hue: Number(hueEl.value) };
+    const all = { look: LOOK, hue: Number(hueEl.value), otherFont: otherFont };
     Object.keys(SETTINGS).forEach(function (name) { all[name] = overlayEl.dataset[name]; });
     try {
       localStorage.setItem('overlay-settings', JSON.stringify(all));
@@ -291,10 +366,12 @@
     if (e.target.name === 'layout') applyLayout();
     paintStatus();
     recentre(); // font, text size and layout move every line
+    if (e.target.value === 'other' && !otherFont) showFontPicker(true);
   });
 
   function showSettings(open) {
     settingsEl.hidden = !open;
+    showFontPicker(false);
     settingsBtn.setAttribute('aria-expanded', String(open));
     applyLayout();
   }

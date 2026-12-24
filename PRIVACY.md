@@ -19,6 +19,9 @@ Your Client ID, Spotify sign-in, window position and saved lyrics are kept in
 `%APPDATA%\electron-spotify-lyrics`. Without a connected account, the current song
 is read from Windows and no Spotify sign-in is involved.
 
+Choosing **Other** as the font reads the names of your installed fonts, to list them.
+They are not sent anywhere.
+
 ## Disconnecting and deleting
 
 - **Disconnect** in the overlay's settings deletes your saved Spotify sign-in.

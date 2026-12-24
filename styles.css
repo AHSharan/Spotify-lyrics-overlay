@@ -70,6 +70,9 @@
 .overlay[data-font="serif"] { --lyric-font: Georgia, Cambria, serif; }
 .overlay[data-font="mono"] { --lyric-font: 'Cascadia Mono', Consolas, monospace; }
 .overlay[data-font="hand"] { --lyric-font: 'Segoe Print', 'Comic Sans MS', cursive; }
+.overlay[data-font="other"] { --lyric-font: var(--other-font), 'Segoe UI', system-ui, sans-serif; }
+/* Many fonts, pixel ones above all, have no bold, and a faked one is a smudge. */
+.overlay[data-font="other"] .lyrics { font-synthesis-weight: none; }
 .overlay[data-size="small"] { --lyric-size: 15px; }
 .overlay[data-size="large"] { --lyric-size: 22px; }
 
@@ -509,11 +512,45 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .choices input:focus-visible + span { outline: 2px solid var(--text); outline-offset: 1px; }
 
 /* Each font's name is written in it. */
+.fonts { gap: 1px; }
+.fonts span { font-size: 11px; }
 .fonts [value="serif"] + span { font-family: Georgia, Cambria, serif; }
 .fonts [value="mono"] + span { font-family: 'Cascadia Mono', Consolas, monospace; }
 .fonts [value="hand"] + span { font-family: 'Segoe Print', 'Comic Sans MS', cursive; line-height: 17px; }
 
 .overlay:not([data-theme="custom"]) .color-row { display: none; }
+
+.overlay:not([data-font="other"]) .other-font-row { display: none; }
+/* The panel has room for one extra row, not two and the hint. */
+.overlay[data-font="other"] #settings > .hint { display: none; }
+#pickFontBtn { min-width: 0; }
+#pickedFont { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Covers the settings while a font is being chosen. */
+#settings:has(> #fontPicker:not([hidden])) > :not(#fontPicker) { display: none; }
+#fontPicker { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+#fontPicker[hidden] { display: none; }
+#fontStatus:empty { display: none; }
+#settings #fontStatus { margin: 0; }
+#fontList {
+  flex: 1;
+  min-height: 0;
+  padding: 4px;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--fill);
+  border: 0;
+  border-radius: 9px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fill-strong) transparent;
+}
+#fontList option { padding: 5px 8px; border-radius: 6px; cursor: pointer; }
+#fontList option:hover { background: var(--fill); }
+/* The browser insists on its own colours for the chosen one, except through these. */
+#fontList { color-scheme: dark; }
+.overlay[data-theme="light"] #fontList { color-scheme: light; }
+#fontList option:checked { -webkit-text-fill-color: var(--text); }
+:is(#fontSearch, #fontList):focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
 
 #hue {
   flex: 1;
@@ -543,9 +580,9 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 
 #setup > label { margin-bottom: -5px; }
 
-#setup input {
+#setup input,
+#fontSearch {
   padding: 9px 10px;
-  font: 12px ui-monospace, Consolas, monospace;
   color: var(--text);
   caret-color: var(--accent);
   background: var(--fill);
@@ -553,7 +590,9 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   border-radius: 9px;
 }
 
-#setup input::placeholder { color: var(--text-2); }
+#setup input { font: 12px ui-monospace, Consolas, monospace; }
+#fontSearch { font: inherit; }
+:is(#setup input, #fontSearch)::placeholder { color: var(--text-2); }
 
 #setup code {
   padding: 8px 10px;
