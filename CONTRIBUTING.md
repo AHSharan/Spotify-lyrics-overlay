@@ -26,7 +26,7 @@ internet. [BUILDING.md](BUILDING.md) covers the installer.
 
 The Electron main process starts an Express server on `127.0.0.1:8888` (or 8889 or 8890
 if that port is busy), then opens the overlay window. The window asks the server for
-everything. Every request carries a key made at startup, so other programs and websites
+everything. Its requests carry a key made at startup, so other programs and websites
 cannot use the server.
 
 The current song comes from a connected Spotify account (PKCE OAuth), or from Windows

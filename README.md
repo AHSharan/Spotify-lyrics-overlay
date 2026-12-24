@@ -35,8 +35,7 @@ Choose **More info → Run anyway**. The installer is
 [built from this repo by GitHub Actions](.github/workflows/build.yml), or you can
 [run it from source](#run-from-source).
 
-The overlay tells you when a new version is out. It never downloads or installs
-anything by itself.
+The overlay tells you when a new version is out, and leaves installing it to you.
 
 ### Connect Spotify (optional)
 
