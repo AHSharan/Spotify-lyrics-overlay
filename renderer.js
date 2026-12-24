@@ -691,6 +691,10 @@
   window.addEventListener('resize', function () {
     if (overlayEl.dataset.view === 'compact') recentre(); // room for more lines, or fewer
   });
+  // The middle of the lyrics is only known once the panel has finished growing.
+  overlayEl.addEventListener('transitionend', function (e) {
+    if (e.target === overlayEl && e.propertyName === 'height') recentre();
+  });
   ['pointerenter', 'pointerleave', 'focus', 'blur'].forEach(function (name) {
     seekBar.addEventListener(name, wakeWave);
   });
