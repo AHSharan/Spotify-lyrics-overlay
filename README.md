@@ -10,18 +10,18 @@ or anything else.
 
 Free and open source. No account needed, no ads, no tracking.
 
-![The overlay on top of a code editor: the lyrics follow the song, a clicked line jumps there, the card is dragged taller, and its colours change with the next song](docs/demo.gif)
+![The overlay on top of a code editor: the lyrics follow the song, a clicked line jumps there, the card is dragged taller, and it turns from orange to purple to teal with each new album cover](docs/demo.gif)
 
+- **Matches the album.** The colours come from the cover and change with every song. Or
+  pick your own colour, a glass background and any font on your computer.
 - **Follows the song.** The lyrics move line by line. Click a line to jump there.
 - **Stays out of the way.** Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> and
   clicks go to the window underneath.
-- **Your look.** Colours from the album cover or your own, any font on your computer,
-  and a glass background.
 - **Easy to change.** Plain JavaScript and Electron, no framework.
 
-| Full | Compact, dragged taller | Your own font and colour |
+| Album colours | Glass | Your own font and colour |
 | --- | --- | --- |
-| ![The full window: song, player and lyrics](docs/full.png) | ![The compact card, dragged taller to show nine lines](docs/compact.png) | ![A green window with handwritten lyrics](docs/own.png) |
+| ![The full window in purple, from a purple album cover](docs/full.png) | ![The compact card as clear glass, with code showing through](docs/glass.png) | ![A green window with handwritten lyrics](docs/own.png) |
 
 ## Install
 
@@ -124,4 +124,4 @@ the [MIT license](LICENSE).
 Not made, endorsed or supported by Spotify; its name and logo belong to Spotify AB.
 Song details and covers come from Spotify, timed lyrics from
 [LRCLIB](https://lrclib.net), and plain ones from [Lyrics.ovh](https://lyrics.ovh).
-The songs in the pictures are made up.
+The songs and covers in the pictures were made for them.
