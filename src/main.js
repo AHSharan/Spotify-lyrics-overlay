@@ -131,6 +131,8 @@ function setLayout(view, compact) {
     bar = null;
     wanted = null;
     layout.compact = compact;
+    const p = barPosition();
+    bar = fitBar(p, screen.getDisplayNearestPoint(p).bounds); // compact is wider
   }
   const at = barPosition();
   layout.view = view;
