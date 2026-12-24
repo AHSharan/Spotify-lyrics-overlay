@@ -260,7 +260,7 @@
     opacity: ['solid', 'translucent', 'ghost'],
     font: ['sans', 'serif', 'mono', 'hand', 'other'],
     size: ['medium', 'small', 'large'],
-    align: ['left', 'center']
+    align: ['left', 'center', 'hidden'] // hidden leaves only the player
   };
 
   const LOOK = 2; // raise this when the defaults change enough to be worth showing
@@ -387,7 +387,7 @@
     if (!SETTINGS[e.target.name]) return;
     overlayEl.dataset[e.target.name] = e.target.value;
     saveSettings();
-    if (e.target.name === 'layout') applyLayout();
+    if (e.target.name === 'layout' || e.target.name === 'align') applyLayout();
     paintStatus();
     recentre(); // font, text size and layout move every line
     if (e.target.value === 'other' && !otherFont) showFontPicker(true);
@@ -702,7 +702,8 @@
       }
     }
     const estimated = lyricsState === 'ready' && !lineTimes;
-    const line = [estimated ? 'Approximate timing' : '', subtitleNote, subtitle].filter(Boolean).join(' · ');
+    const aboutLyrics = lyricsHidden() ? '' : estimated ? 'Approximate timing' : subtitleNote;
+    const line = [aboutLyrics, subtitle].filter(Boolean).join(' · ');
     if (subtitleEl.textContent !== line) subtitleEl.textContent = subtitleEl.title = line;
     wakeWave();
   }
@@ -844,6 +845,7 @@
   // saying it.
   function announceUpdate() {
     if (!update || lyricsState !== 'ready' || !settingsEl.hidden || !setupEl.hidden) return;
+    if (overlayEl.dataset.view === 'bar') return; // no room for it
     if (clickThrough || !byId('notice').hidden || announced === update) return;
     announced = update;
     try {
@@ -1155,6 +1157,7 @@
 
   function suggestConnecting() {
     if (loggedIn || needsLogin || lyricsState !== 'ready' || !byId('notice').hidden) return;
+    if (overlayEl.dataset.view === 'bar') return; // no room for it
     let past = { times: 0, at: 0 };
     try {
       past = JSON.parse(localStorage.getItem('connect-suggested')) || past;
@@ -1237,6 +1240,7 @@
       timelineEl.hidden = !songDuration;
       if (isEpisode) showEpisode(key);
       else loadLyrics(item, key);
+      applyLayout(); // with the lyrics hidden, the player need not wait for them
     }
 
     if (isPlaying) startAutoScroll();
@@ -1250,6 +1254,11 @@
   let minimized = true;
   let shrinkTimer = null;
 
+  // Without a song there may be a message to read, so nothing is hidden then.
+  function lyricsHidden() {
+    return overlayEl.dataset.align === 'hidden' && Boolean(trackKey);
+  }
+
   function setMinimized(value) {
     minimized = value;
     applyLayout();
@@ -1261,12 +1270,14 @@
     const compact = overlayEl.dataset.layout === 'compact';
     let view = 'full';
     if (settingsEl.hidden && setupEl.hidden) {
-      if (minimized) view = 'bar';
+      if (lyricsHidden()) view = compact || timelineEl.hidden ? 'bar' : 'player';
+      else if (minimized) view = 'bar';
       else if (compact && trackKey) view = 'compact';
     }
 
     clearTimeout(shrinkTimer);
-    if (view === 'bar' && !compact) {
+    const growing = view === 'full' || (view === 'player' && overlayEl.dataset.view === 'bar');
+    if (!compact && !growing) {
       shrinkTimer = setTimeout(function () {
         window.overlay.setLayout(view, compact);
       }, 210); // after the CSS height transition

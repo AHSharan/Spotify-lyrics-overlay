@@ -11,7 +11,7 @@ const WINDOW_DEFAULTS = { width: 280, height: 420 };
 
 // Sizes per view; styles.css uses the same numbers. In the compact layout the
 // bar sits at the bottom and everything else opens upwards from it.
-const HEIGHTS = { full: WINDOW_DEFAULTS.height, compact: 200, bar: 70 };
+const HEIGHTS = { full: WINDOW_DEFAULTS.height, compact: 200, player: 126, bar: 70 };
 // The compact window can be dragged by its sides and top, within these limits.
 const COMPACT_WIDTH = { min: 340, initial: 420, max: 900 };
 const COMPACT_HEIGHT = { min: 130, initial: HEIGHTS.compact, max: 600 };

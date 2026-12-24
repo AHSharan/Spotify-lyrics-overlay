@@ -1,6 +1,6 @@
 {
   "name": "electron-spotify-lyrics",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Live, timed lyrics for Spotify, floating over everything else",
   "main": "main.js",
   "engines": {

@@ -142,6 +142,7 @@ body {
 
 /* main.js sizes the window to match each view (HEIGHTS, windowWidth). */
 .overlay[data-view="bar"] { height: 70px; }
+.overlay[data-view="player"] { height: 126px; }
 .overlay[data-view="bar"][data-layout="full"] .timeline { visibility: hidden; }
 
 /* Thin backgrounds lose contrast over a busy desktop, so outline the text. */
@@ -351,6 +352,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   transition: opacity 0.2s ease, color 0.2s ease, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Out of sight has to mean out of reach of the Tab key too. */
+.overlay[data-align="hidden"]:not([data-view="full"]) .lyrics { visibility: hidden; }
 .overlay[data-align="center"] .line { text-align: center; transform-origin: center; }
 .line.past { opacity: calc(0.62 - var(--away, 4) * 0.11); }
 .line.active { opacity: 1; color: var(--line); transform: none; }
@@ -528,6 +531,9 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 
 .notice span { flex: 1; }
 .overlay[data-layout="compact"] .notice { bottom: 78px; }
+/* The bar has no room beside the song, so a notice covers it, but never the lock. */
+.overlay[data-view="bar"] .notice { inset: 6px; padding: 4px 10px; font-size: 11px; line-height: 1.25; }
+.overlay[data-view="bar"]:has(#unlockBtn:not([hidden])) .notice { right: 80px; }
 
 /* ---- settings and first run ---- */
 

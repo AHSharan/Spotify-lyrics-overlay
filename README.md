@@ -86,7 +86,8 @@ Point at the overlay to see its buttons. The sliders button opens the settings:
 | Theme | **Album** (the colours of the cover), **Dark**, **Light**, or a **Color** you pick |
 | Background | **Solid**, **Sheer** or **Ghost**, which looks like clear glass in Compact |
 | Font | **Sans**, **Serif**, **Mono**, **Hand**, or **Other**: any font on your computer |
-| Text size, Position | **S**, **M** or **L**; **Left** or **Center** |
+| Text size | **S**, **M** or **L** |
+| Lyrics | **Left**, **Center**, or **Hide** to keep only the player |
 
 ## Known limitations
 
