@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { parseLrc, cleanTitle, pickBest, toResult, findLyrics } = require('../lyrics.js');
+const { parseLrc, cleanTitle, pickBest, toResult, findLyrics } = require('../src/lyrics.js');
 
 function withFetch(handler, run) {
   const real = global.fetch;

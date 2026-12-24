@@ -5,18 +5,20 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const media = require('../media.js');
+const media = require('../src/media');
 const KEY = 'test-key';
 const CLIENT_ID = '0123456789abcdef0123456789abcdef';
-const PLAYING_HERE = { source: 'windows', item: { name: 'Local' } };
+const PLAYING_HERE = { source: 'desktop', item: { name: 'Local' } };
 let local = null;
+let blocked = false;
 Object.assign(media, {
   start: async function () { return true; },
   isAvailable: function () { return true; },
+  isBlocked: function () { return blocked; },
   current: function () { return local; },
   command: async function () { return false; }
 });
-const server = require('../server.js');
+const server = require('../src/server.js');
 
 const realFetch = global.fetch;
 let spotify = null; // (url, options) => Response
@@ -146,6 +148,14 @@ test('Spotify is left alone for as long as it asks', async function () {
   await pause(1100);
   spotify = function () { return json({ item: { name: 'Online' } }); };
   assert.equal((await (await ask('/api/current')).json()).item.name, 'Online');
+});
+
+test('a Mac that keeps Spotify from the overlay is told apart from nothing playing', async function () {
+  await ask('/logout', 'POST');
+  assert.equal((await ask('/api/current')).status, 204);
+  blocked = true;
+  assert.equal((await ask('/api/current')).status, 423);
+  blocked = false;
 });
 
 test('logging in needs the state it was started with', async function () {

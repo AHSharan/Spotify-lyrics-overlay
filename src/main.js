@@ -4,6 +4,8 @@ const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 
+const IS_MAC = process.platform === 'darwin';
+
 // Kept tight to the panel. Any larger and the transparent margin becomes an
 // invisible click-catcher over whatever is underneath, which is worse than the
 // drop shadow it would buy room for — so the panel uses a border, not a shadow.
@@ -11,7 +13,7 @@ const WINDOW_DEFAULTS = { width: 280, height: 420 };
 
 // Sizes per view; styles.css uses the same numbers. In the compact layout the
 // bar sits at the bottom and everything else opens upwards from it.
-const HEIGHTS = { full: WINDOW_DEFAULTS.height, compact: 200, bar: 70 };
+const HEIGHTS = { full: WINDOW_DEFAULTS.height, compact: 200, player: 126, bar: 70 };
 // The compact window can be dragged by its sides and top, within these limits.
 const COMPACT_WIDTH = { min: 340, initial: 420, max: 900 };
 const COMPACT_HEIGHT = { min: 130, initial: HEIGHTS.compact, max: 600 };
@@ -129,6 +131,8 @@ function setLayout(view, compact) {
     bar = null;
     wanted = null;
     layout.compact = compact;
+    const p = barPosition();
+    bar = fitBar(p, screen.getDisplayNearestPoint(p).bounds); // compact is wider
   }
   const at = barPosition();
   layout.view = view;
@@ -178,6 +182,8 @@ function createWindow(port) {
       resizable: false,
       minimizable: false,
       maximizable: false,
+      hasShadow: !IS_MAC, // macOS would leave shadows of old lyrics behind
+      acceptFirstMouse: true, // on a Mac, the first click would only focus the window
       webPreferences: {
         nodeIntegration: false,
         contextIsolation: true,
@@ -187,7 +193,7 @@ function createWindow(port) {
     })
   );
 
-  mainWindow.loadFile('renderer.html');
+  mainWindow.loadFile(path.join(__dirname, 'renderer.html'));
   stayPinned();
 
   mainWindow.on('blur', endDrag);
@@ -197,6 +203,12 @@ function createWindow(port) {
 // "Show desktop" (Win+D, or a three-finger swipe down) puts every window away,
 // always-on-top or not. An overlay should survive that, so put it back.
 function stayPinned() {
+  if (IS_MAC) {
+    mainWindow.setAlwaysOnTop(true, 'screen-saver');
+    mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    return;
+  }
+
   function pin() {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -372,12 +384,16 @@ if (!isFirst) {
   console.log('The overlay is already open.');
   app.quit();
 }
-app.on('second-instance', function () {
+function showAgain() {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show();
-});
+}
+app.on('second-instance', showAgain);
+app.on('activate', showAgain); // how macOS says that the app was opened again
 
 app.whenReady().then(async function () {
   if (!isFirst) return;
+  if (IS_MAC) app.dock.hide(); // the installed app never shows one; this is for npm start
+
   let port;
   try {
     const key = crypto.randomBytes(24).toString('hex');
@@ -428,8 +444,13 @@ app.whenReady().then(async function () {
     if (/^[A-Za-z0-9]{22}$/.test(song.id) && ['track', 'episode'].includes(song.type)) {
       return shell.openExternal('https://open.spotify.com/' + song.type + '/' + song.id);
     }
-    // Windows does not say which song it is, so look it up in the Spotify app.
+    // Without an account, Windows does not say which song it is, so look it up in the Spotify app.
     return shell.openExternal('spotify:search:' + encodeURIComponent(String(song.search).slice(0, 200)));
+  });
+
+  // Only macOS has this one.
+  ipcMain.handle('open-permissions', function () {
+    shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Automation');
   });
 
   globalShortcut.register('CommandOrControl+Shift+L', function () {
@@ -439,18 +460,14 @@ app.whenReady().then(async function () {
   screen.on('display-removed', screensChanged);
   screen.on('display-added', screensChanged);
   screen.on('display-metrics-changed', screensChanged);
-
-  app.on('activate', function () {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow(port);
-  });
 });
 
 app.on('window-all-closed', function () {
-  if (process.platform !== 'darwin') app.quit();
+  app.quit(); // on a Mac too: it has no Dock icon to bring the overlay back from
 });
 
 app.on('will-quit', function () {
   globalShortcut.unregisterAll();
-  require('./media.js').stop();
+  require('./media').stop();
   if (httpServer) httpServer.close();
 });

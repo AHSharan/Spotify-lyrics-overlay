@@ -1,5 +1,5 @@
 # Reports what Spotify is playing, and passes on commands, through the media
-# controls built into Windows (the ones behind the volume flyout). media.js runs
+# controls built into Windows (the ones behind the volume flyout). index.js runs
 # this: one JSON object per line out, one command per line in.
 $ErrorActionPreference = 'Stop'
 $out = New-Object IO.StreamWriter ([Console]::OpenStandardOutput()), (New-Object Text.UTF8Encoding $false)

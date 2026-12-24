@@ -20,7 +20,7 @@ To skip pasting a Client ID while developing, copy `.env.example` to `.env` and 
 `SPOTIPY_CLIENT_ID`.
 
 Run `npm test` before opening a pull request. The tests need no account and no
-internet. [BUILDING.md](BUILDING.md) covers the installer.
+internet. [BUILDING.md](BUILDING.md) covers the downloads.
 
 ## How it works
 
@@ -29,26 +29,32 @@ if that port is busy), then opens the overlay window. The window asks the server
 everything. Its requests carry a key made at startup, so other programs and websites
 cannot use the server.
 
-The current song comes from a connected Spotify account (PKCE OAuth), or from Windows
-through a small PowerShell script when there is none. Lyrics come from LRCLIB, then
-Lyrics.ovh, and are cached on disk. What each of them receives is in
-[PRIVACY.md](PRIVACY.md).
+The current song comes from a connected Spotify account (PKCE OAuth). When there is none,
+a small script asks this computer: PowerShell on Windows, `osascript` on a Mac. Lyrics
+come from LRCLIB, then Lyrics.ovh, and are cached on disk. What each of them receives is
+in [PRIVACY.md](PRIVACY.md).
 
 Settings, the sign-in, the window's place and saved lyrics live in
-`%APPDATA%\electron-spotify-lyrics`, never in the install folder or the repo.
+`%APPDATA%\electron-spotify-lyrics` on Windows and
+`~/Library/Application Support/electron-spotify-lyrics` on a Mac, never in the install
+folder or the repo.
 
 ```
-├── main.js           # Electron main process: window, moving, resizing, shortcuts
-├── preload.js        # What the page may ask of the main process
-├── server.js         # Express: sign-in, playback, controls, lyrics cache
-├── media.js          # Backup source: what Windows says Spotify is playing
-├── media.ps1         # The script media.js runs to ask Windows
-├── lyrics.js         # Lyrics lookup and timestamp parsing
-├── updates.js        # Asks GitHub whether a newer version is out
-├── renderer.html     # The page
-├── renderer.js       # Polling, lyric sync, settings, first-run setup
-├── styles.css        # Styles
-├── test/             # Unit tests
-├── docs/             # README pictures
-└── build/            # Icon for the installer
+├── src/
+│   ├── main.js            # Electron main process: window, moving, resizing, shortcuts
+│   ├── preload.js         # What the page may ask of the main process
+│   ├── server.js          # Express: sign-in, playback, controls, lyrics cache
+│   ├── media/
+│   │   ├── index.js       # Backup source: what Spotify plays on this computer
+│   │   ├── windows.ps1    # The script index.js runs to ask Windows
+│   │   └── mac.js         # The script index.js runs to ask Spotify on a Mac
+│   ├── lyrics.js          # Lyrics lookup and timestamp parsing
+│   ├── updates.js         # Asks GitHub whether a newer version is out
+│   ├── renderer.html      # The page
+│   ├── renderer.js        # Polling, lyric sync, settings, first-run setup
+│   └── styles.css         # Styles
+├── test/                  # Unit tests, and a check that opens the built Mac app
+├── docs/                  # README pictures
+├── build/                 # Icons
+└── electron-builder.yml   # How the two downloads are made
 ```

@@ -6,40 +6,59 @@
 Live Spotify lyrics in a small window that stays on top of your editor, your browser
 or anything else.
 
-### [Download for Windows](https://github.com/AHSharan/Spotify-lyrics-overlay/releases/latest)
+### [Download for Windows or Mac](https://github.com/AHSharan/Spotify-lyrics-overlay/releases/latest)
 
-Free and open source. No account needed, no ads, no tracking.
+Free and open source. No account needed, no ads, no tracking. The Mac version is in beta.
 
 ![The overlay on top of a code editor: the lyrics follow the song, a clicked line jumps there, the card is dragged taller, and it turns from orange to purple to teal with each new album cover](docs/demo.gif)
 
 - **Matches the album.** The colours come from the cover and change with every song. Or
   pick your own colour, a glass background and any font on your computer.
 - **Follows the song.** The lyrics move line by line. Click a line to jump there.
-- **Stays out of the way.** Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> and
-  clicks go to the window underneath.
+- **Stays out of the way.** Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>
+  (<kbd>⌘</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> on a Mac) and clicks go to the window
+  underneath.
 - **Easy to change.** Plain JavaScript and Electron, no framework.
 
 | Album colours | Glass | Your own font and colour |
 | --- | --- | --- |
-| ![The full window in purple, from a purple album cover](docs/full.png) | ![The compact card as clear glass, with code showing through](docs/glass.png) | ![A green window with handwritten lyrics](docs/own.png) |
+| ![The full window in purple, from a purple album cover](docs/full.png) | ![The compact card with a solid player, and the lyrics on clear glass above it](docs/glass.png) | ![A green window with handwritten lyrics](docs/own.png) |
 
 ## Install
+
+Neither download is signed with a paid certificate, so your system warns you the first
+time. Both are [built from this repo by GitHub Actions](.github/workflows/build.yml), or
+you can [run it from source](#run-from-source).
+
+### Windows
 
 1. Download the `.exe` from the
    [latest release](https://github.com/AHSharan/Spotify-lyrics-overlay/releases/latest)
    and open it. It installs for your user only and starts by itself.
 2. Play a song in the Spotify desktop app.
 
-Windows may warn about an unknown publisher, because the installer is not signed.
-Choose **More info → Run anyway**. The installer is
-[built from this repo by GitHub Actions](.github/workflows/build.yml), or you can
-[run it from source](#run-from-source).
+If Windows warns about an unknown publisher, choose **More info → Run anyway**.
+
+### Mac (beta)
+
+1. Download the `.dmg` from the
+   [latest release](https://github.com/AHSharan/Spotify-lyrics-overlay/releases/latest),
+   open it and drag the app into **Applications**. It needs macOS 13 or
+   newer, on Apple silicon or Intel.
+2. Open the app. macOS blocks it the first time. Go to **System Settings → Privacy &
+   Security**, scroll down and choose **Open Anyway**.
+3. Play a song in the Spotify desktop app, and choose **Allow** when macOS asks whether
+   the overlay may control Spotify. That is how it sees the song.
+
+The overlay has no Dock icon. Close it with its ×.
+
+### Updates
 
 The overlay tells you when a new version is out, and leaves installing it to you.
 
 ### Connect Spotify (optional)
 
-Without an account, the overlay shows what the Spotify app on this PC is playing.
+Without an account, the overlay shows what the Spotify app on this computer is playing.
 Connected, it also follows your phone, the web player and podcasts.
 
 <details>
@@ -51,6 +70,9 @@ Spotify limits an app like this to a handful of users, so everyone needs their o
 Client ID. Since 2026 Spotify
 [asks for a Premium account](https://developer.spotify.com/blog/2026-02-06-update-on-developer-access-and-platform-security)
 to create one.
+
+Spotify's [developer rules](https://developer.spotify.com/policy) do not allow combining
+its data with song lyrics, so connecting is your own choice. The overlay works without it.
 
 1. In the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard),
    choose **Create app**. Any name and description will do.
@@ -76,7 +98,7 @@ connected.
 | Drag the progress bar | Jump anywhere in the song |
 | Drag the sides or top in Compact | Change its width and height |
 | Drag anywhere else | Move the window |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Let clicks pass through, or stop that. The lock button stops it too |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>, or <kbd>⌘</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> on a Mac | Let clicks pass through, or stop that. The lock button stops it too |
 
 Point at the overlay to see its buttons. The sliders button opens the settings:
 
@@ -84,9 +106,10 @@ Point at the overlay to see its buttons. The sliders button opens the settings:
 | --- | --- |
 | Layout | **Full**, or **Compact**: a card with the lyrics above the player |
 | Theme | **Album** (the colours of the cover), **Dark**, **Light**, or a **Color** you pick |
-| Background | **Solid**, **Sheer** or **Ghost**, which looks like clear glass in Compact |
+| Background | **Solid**, **Sheer** or **Ghost**, which puts the lyrics on clear glass beside a solid player |
 | Font | **Sans**, **Serif**, **Mono**, **Hand**, or **Other**: any font on your computer |
-| Text size, Position | **S**, **M** or **L**; **Left** or **Center** |
+| Text size | **S**, **M** or **L** |
+| Lyrics | **Left**, **Center**, or **Hide** to keep only the player |
 
 ## Known limitations
 
@@ -96,8 +119,11 @@ Point at the overlay to see its buttons. The sliders button opens the settings:
 - **Not every song has lyrics.** Remixes, live versions and lesser-known songs are often
   missing. The overlay then shrinks to a slim bar.
 - **Connected without Premium**, Spotify refuses to jump, pause or skip. The overlay
-  tries the Spotify app on this PC instead.
-- **Windows only, for now.** A Mac version is being tested.
+  tries the Spotify app on this computer instead.
+- **The Mac version is in beta.** Every build is opened on a Mac automatically, but it
+  has had little use with real music so far. If something is off, open an
+  [issue](https://github.com/AHSharan/Spotify-lyrics-overlay/issues) with your macOS version.
+- **No Linux download.**
 
 ## Run from source
 
@@ -109,7 +135,7 @@ npm start
 ```
 
 You need Node 22.12 or newer. [CONTRIBUTING.md](CONTRIBUTING.md) explains how the code
-is laid out, and [BUILDING.md](BUILDING.md) how to make the installer.
+is laid out, and [BUILDING.md](BUILDING.md) how to make the downloads.
 
 ## Contributing
 

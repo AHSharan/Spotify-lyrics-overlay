@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { isNewer, findUpdate } = require('../updates.js');
+const { isNewer, findUpdate } = require('../src/updates.js');
 
 const HOUR = 60 * 60 * 1000;
 

@@ -11,7 +11,8 @@ function resolvePort() {
 }
 
 contextBridge.exposeInMainWorld('env', {
-  API_ORIGIN: 'http://127.0.0.1:' + resolvePort()
+  API_ORIGIN: 'http://127.0.0.1:' + resolvePort(),
+  IS_MAC: process.platform === 'darwin'
 });
 
 contextBridge.exposeInMainWorld('overlay', {
@@ -31,6 +32,9 @@ contextBridge.exposeInMainWorld('overlay', {
   // Fixed destination, chosen in main — the renderer cannot pass a URL through.
   openDashboard: function () {
     return ipcRenderer.invoke('open-dashboard');
+  },
+  openPermissions: function () {
+    return ipcRenderer.invoke('open-permissions');
   },
   openUpdate: function () {
     return ipcRenderer.invoke('open-update');

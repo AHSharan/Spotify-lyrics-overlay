@@ -59,7 +59,7 @@
 
   let loggedIn = false;
   let hasClientId = false;
-  let needsLogin = false; // only where Windows cannot tell us what is playing
+  let needsLogin = false; // only where this computer cannot tell us what is playing
 
   async function refreshConfig() {
     try {
@@ -195,12 +195,17 @@
 
   function edgeAt(e) {
     if (overlayEl.dataset.layout !== 'compact') return '';
-    const fromRight = window.innerWidth - 1 - e.clientX;
     // The bar and the settings have a set height.
-    const fromTop = overlayEl.dataset.view === 'compact' ? e.clientY : Infinity;
-    if (fromTop < CORNER && e.clientX < CORNER) return 'top-left';
+    const compact = overlayEl.dataset.view === 'compact';
+    const fromTop = compact ? e.clientY : Infinity;
+    // Ghost's glass is narrower than the bar, so its sides are further in. The clear
+    // strip beside it belongs to the edge, as it does around any window.
+    const inset = compact && e.clientY < lyricsEl.offsetHeight ? lyricsEl.offsetLeft : 0;
+    const fromLeft = e.clientX - inset;
+    const fromRight = window.innerWidth - 1 - inset - e.clientX;
+    if (fromTop < CORNER && fromLeft < CORNER) return 'top-left';
     if (fromTop < CORNER && fromRight < CORNER) return 'top-right';
-    if (e.clientX < EDGE) return 'left';
+    if (fromLeft < EDGE) return 'left';
     if (fromRight < EDGE) return 'right';
     return fromTop < EDGE ? 'top' : '';
   }
@@ -260,7 +265,7 @@
     opacity: ['solid', 'translucent', 'ghost'],
     font: ['sans', 'serif', 'mono', 'hand', 'other'],
     size: ['medium', 'small', 'large'],
-    align: ['left', 'center']
+    align: ['left', 'center', 'hidden'] // hidden leaves only the player
   };
 
   const LOOK = 2; // raise this when the defaults change enough to be worth showing
@@ -275,7 +280,7 @@
 
   // The font behind Other: any that is installed on this computer. If it is
   // uninstalled later, styles.css falls back to Sans.
-  const NOT_FOR_TEXT = /wingdings|webdings|marlett|symbol|emoji|icons|mdl2|mt extra|ms outlook/i;
+  const NOT_FOR_TEXT = /wingdings|webdings|marlett|symbol|emoji|icons|mdl2|mt extra|ms outlook|dingbats|ornaments|braille/i;
   const fontPicker = byId('fontPicker');
   const fontSearch = byId('fontSearch');
   const fontList = byId('fontList');
@@ -387,7 +392,8 @@
     if (!SETTINGS[e.target.name]) return;
     overlayEl.dataset[e.target.name] = e.target.value;
     saveSettings();
-    if (e.target.name === 'layout') applyLayout();
+    if (e.target.name === 'align') hideNotice(); // it may have been meant for over the lyrics
+    if (e.target.name === 'layout' || e.target.name === 'align') applyLayout();
     paintStatus();
     recentre(); // font, text size and layout move every line
     if (e.target.value === 'other' && !otherFont) showFontPicker(true);
@@ -483,8 +489,9 @@
   }
 
   function setTint(colour) {
-    document.documentElement.style.setProperty('--hue', colour.hue.toFixed(1));
-    document.documentElement.style.setProperty('--chroma', colour.chroma.toFixed(4));
+    const angle = colour.hue * Math.PI / 180;
+    document.documentElement.style.setProperty('--tint-a', (colour.chroma * Math.cos(angle)).toFixed(5));
+    document.documentElement.style.setProperty('--tint-b', (colour.chroma * Math.sin(angle)).toFixed(5));
   }
 
   const NO_TINT = { hue: 280, chroma: 0.008 };
@@ -685,6 +692,10 @@
   window.addEventListener('resize', function () {
     if (overlayEl.dataset.view === 'compact') recentre(); // room for more lines, or fewer
   });
+  // The middle of the lyrics is only known once the panel has finished growing.
+  overlayEl.addEventListener('transitionend', function (e) {
+    if (e.target === overlayEl && e.propertyName === 'height') recentre();
+  });
   ['pointerenter', 'pointerleave', 'focus', 'blur'].forEach(function (name) {
     seekBar.addEventListener(name, wakeWave);
   });
@@ -702,7 +713,8 @@
       }
     }
     const estimated = lyricsState === 'ready' && !lineTimes;
-    const line = [estimated ? 'Approximate timing' : '', subtitleNote, subtitle].filter(Boolean).join(' · ');
+    const aboutLyrics = lyricsHidden() ? '' : estimated ? 'Approximate timing' : subtitleNote;
+    const line = [aboutLyrics, subtitle].filter(Boolean).join(' · ');
     if (subtitleEl.textContent !== line) subtitleEl.textContent = subtitleEl.title = line;
     wakeWave();
   }
@@ -844,6 +856,7 @@
   // saying it.
   function announceUpdate() {
     if (!update || lyricsState !== 'ready' || !settingsEl.hidden || !setupEl.hidden) return;
+    if (lyricsHidden()) return; // it would cover the player
     if (clickThrough || !byId('notice').hidden || announced === update) return;
     announced = update;
     try {
@@ -885,6 +898,7 @@
     if (r.status === 428) return { problem: 'setup' };
     if (r.status === 401) return { problem: 'login' };
     if (r.status === 204) return { problem: 'idle' };
+    if (r.status === 423) return { problem: 'blocked' };
     return { problem: 'spotify' };
   }
 
@@ -904,6 +918,13 @@
         setHeader('Spotify Lyrics', 'One-time setup');
         showMessage('');
         refreshConfig();
+      } else if (problem === 'blocked') {
+        setHeader('Spotify Lyrics', 'Needs your permission');
+        const button = document.createElement('button');
+        button.className = 'main-btn';
+        button.textContent = 'Open System Settings';
+        button.addEventListener('click', window.overlay.openPermissions);
+        showMessage('To see the current song, turn on Spotify for this app under Automation.', button);
       } else if (problem === 'spotify') {
         setHeader('Spotify Lyrics', 'Spotify is not responding');
         showMessage('Spotify could not be reached. Trying again every few seconds.');
@@ -1145,7 +1166,7 @@
     setMinimized(true);
   }
 
-  let fromWindows = false; // asking Windows is instant, so it can be asked often
+  let fromDesktop = false; // asking the app on this computer is instant, so it can be asked often
   let songSeenAt = 0;
   let shownProblem = null;
 
@@ -1155,6 +1176,7 @@
 
   function suggestConnecting() {
     if (loggedIn || needsLogin || lyricsState !== 'ready' || !byId('notice').hidden) return;
+    if (lyricsHidden()) return; // it would cover the player
     let past = { times: 0, at: 0 };
     try {
       past = JSON.parse(localStorage.getItem('connect-suggested')) || past;
@@ -1189,9 +1211,9 @@
 
     const now = result.data;
     // A change of source means the account was connected or dropped.
-    if (fromWindows !== (now.source === 'windows')) refreshConfig();
-    fromWindows = now.source === 'windows';
-    if (fromWindows) suggestConnecting();
+    if (fromDesktop !== (now.source === 'desktop')) refreshConfig();
+    fromDesktop = now.source === 'desktop';
+    if (fromDesktop) suggestConnecting();
     const item = now.item;
     if (!item) {
       // Spotify reports ads as playing, but with no track.
@@ -1220,7 +1242,7 @@
     // than blinking to grey and back.
     if (key !== trackKey) songSeenAt = Date.now();
     const cover = coverUrl(item);
-    if (cover || !fromWindows || Date.now() - songSeenAt > 2500) setCover(cover);
+    if (cover || !fromDesktop || Date.now() - songSeenAt > 2500) setCover(cover);
     const retry = lyricsState === 'failed' && Date.now() >= retryLyricsAt;
     // Windows can name the new song while still giving the length of the last one.
     const corrected = songDuration && Math.abs(songDuration - lyricsDuration) > 3000;
@@ -1237,6 +1259,7 @@
       timelineEl.hidden = !songDuration;
       if (isEpisode) showEpisode(key);
       else loadLyrics(item, key);
+      applyLayout(); // with the lyrics hidden, the player need not wait for them
     }
 
     if (isPlaying) startAutoScroll();
@@ -1250,6 +1273,11 @@
   let minimized = true;
   let shrinkTimer = null;
 
+  // Without a song there may be a message to read, so nothing is hidden then.
+  function lyricsHidden() {
+    return overlayEl.dataset.align === 'hidden' && Boolean(trackKey);
+  }
+
   function setMinimized(value) {
     minimized = value;
     applyLayout();
@@ -1261,12 +1289,14 @@
     const compact = overlayEl.dataset.layout === 'compact';
     let view = 'full';
     if (settingsEl.hidden && setupEl.hidden) {
-      if (minimized) view = 'bar';
+      if (lyricsHidden()) view = compact || timelineEl.hidden ? 'bar' : 'player';
+      else if (minimized) view = 'bar';
       else if (compact && trackKey) view = 'compact';
     }
 
     clearTimeout(shrinkTimer);
-    if (view === 'bar' && !compact) {
+    const growing = view === 'full' || (view === 'player' && overlayEl.dataset.view === 'bar');
+    if (!compact && !growing) {
       shrinkTimer = setTimeout(function () {
         window.overlay.setLayout(view, compact);
       }, 210); // after the CSS height transition
@@ -1280,6 +1310,11 @@
     recentre();
   }
 
+  if (window.env.IS_MAC) {
+    settingsEl.querySelector('kbd').textContent = '⌘⇧L';
+    byId('unlockBtn').title = 'Make the overlay clickable again (⌘⇧L)';
+  }
+
   loadSettings();
   await refreshConfig();
   fetchAndRender(true);
@@ -1288,7 +1323,7 @@
   let lastPoll = Date.now();
   setInterval(function () {
     announceUpdate();
-    if (Date.now() - lastPoll < (fromWindows || (!loggedIn && !needsLogin) ? 450 : 2950)) return;
+    if (Date.now() - lastPoll < (fromDesktop || (!loggedIn && !needsLogin) ? 450 : 2950)) return;
     lastPoll = Date.now();
     fetchAndRender(false);
   }, 500);
