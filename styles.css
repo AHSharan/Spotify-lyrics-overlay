@@ -152,10 +152,15 @@ body {
 /* Anywhere that is not a control moves the window. */
 .overlay { cursor: grab; }
 .overlay.moving, .overlay.moving * { cursor: grabbing !important; }
-.overlay:is(.at-edge, .resizing), .overlay:is(.at-edge, .resizing) * { cursor: ew-resize !important; }
+.overlay:is(.at-edge, .resizing) { --pull: ew-resize; }
+.overlay[data-edge="top"] { --pull: ns-resize; }
+.overlay[data-edge="top-left"] { --pull: nwse-resize; }
+.overlay[data-edge="top-right"] { --pull: nesw-resize; }
+.overlay:is(.at-edge, .resizing), .overlay:is(.at-edge, .resizing) * { cursor: var(--pull) !important; }
 
-/* Marks the sides of the bar as something to pull. */
-.overlay[data-layout="compact"]::after {
+/* Marks the side and the top as something to pull. */
+.overlay[data-layout="compact"]::after,
+.overlay[data-view="compact"]::before {
   position: absolute;
   right: 4px;
   bottom: 23px;
@@ -168,8 +173,11 @@ body {
   transition: opacity 0.1s ease;
   pointer-events: none;
 }
-.overlay[data-layout="compact"]:hover::after { opacity: 0.4; }
-.overlay[data-layout="compact"]:is(.at-edge, .resizing)::after { opacity: 1; }
+.overlay[data-view="compact"]::before { top: 4px; right: calc(50% - 12px); bottom: auto; width: 24px; height: 3px; }
+.overlay[data-layout="compact"]:hover::after,
+.overlay[data-view="compact"]:hover::before { opacity: 0.4; }
+.overlay[data-layout="compact"]:is([data-edge$="left"], [data-edge$="right"]):is(:hover, .resizing)::after,
+.overlay[data-view="compact"][data-edge^="top"]:is(:hover, .resizing)::before { opacity: 1; }
 
 /* ---- header ---- */
 
@@ -397,7 +405,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 }
 
 .overlay[data-view="compact"] {
-  height: 200px;
+  height: 100vh; /* main.js decides it, and the top can be dragged */
   padding: 0;
   border-width: 0;
 }
@@ -440,8 +448,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .overlay[data-view="compact"] .line.active { -webkit-line-clamp: 2; }
 /* Dimmed, not see-through: a transparent line would vanish over a white window. */
 .overlay[data-view="compact"] .line { opacity: 1; }
-.overlay[data-view="compact"] .line.near { color: color-mix(in oklab, var(--text) 80%, var(--panel-opaque)); }
-.overlay[data-view="compact"] .line.near.past { color: color-mix(in oklab, var(--text) 62%, var(--panel-opaque)); }
+.overlay[data-view="compact"] .line.near { color: color-mix(in oklab, var(--text) calc(85% - var(--away) * 5%), var(--panel-opaque)); }
+.overlay[data-view="compact"] .line.near.past { color: color-mix(in oklab, var(--text) calc(67% - var(--away) * 5%), var(--panel-opaque)); }
 .overlay[data-view="compact"] .lyrics .line.near:hover { color: var(--text); background: none; }
 
 @starting-style {
@@ -574,7 +582,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 
 .overlay:not([data-font="other"]) .other-font-row { display: none; }
 /* The panel has room for one extra row, not two and the hint. */
-.overlay[data-font="other"] #settings > .hint { display: none; }
+.overlay[data-font="other"] #settings > .hint:not(#updateHint) { display: none; }
+.overlay[data-font="other"][data-theme="custom"] #updateHint { display: none; }
 #pickFontBtn { min-width: 0; }
 #pickedFont { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -629,6 +638,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .hint { font-size: 12px; color: var(--text-2); }
 .hint a { color: var(--accent); }
 #settings .hint { margin-top: auto; }
+#settings > .hint:has(+ #updateHint:not([hidden])) { display: none; }
 
 #setup > label { margin-bottom: -5px; }
 

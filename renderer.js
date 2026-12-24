@@ -178,13 +178,25 @@
   let press = null;
   let moving = false;
 
-  // The compact window can be made wider or narrower by its sides.
+  // The compact window can be resized by its sides, top and upper corners.
   const EDGE = 8;
+  const CORNER = 18; // more than an edge, as much of it is rounded away
 
   function edgeAt(e) {
     if (overlayEl.dataset.layout !== 'compact') return '';
+    const fromRight = window.innerWidth - 1 - e.clientX;
+    // The bar and the settings have a set height.
+    const fromTop = overlayEl.dataset.view === 'compact' ? e.clientY : Infinity;
+    if (fromTop < CORNER && e.clientX < CORNER) return 'top-left';
+    if (fromTop < CORNER && fromRight < CORNER) return 'top-right';
     if (e.clientX < EDGE) return 'left';
-    return e.clientX >= window.innerWidth - EDGE ? 'right' : '';
+    if (fromRight < EDGE) return 'right';
+    return fromTop < EDGE ? 'top' : '';
+  }
+
+  function markEdge(edge) {
+    overlayEl.classList.toggle('at-edge', Boolean(edge));
+    overlayEl.dataset.edge = edge;
   }
 
   function beginMoving(e, name) {
@@ -196,6 +208,7 @@
   overlayEl.addEventListener('pointerdown', function (e) {
     const edge = e.button === 0 && edgeAt(e);
     if (edge) {
+      markEdge(edge);
       beginMoving(e, 'resizing');
       window.overlay.resize(edge);
       return;
@@ -205,7 +218,7 @@
   });
 
   overlayEl.addEventListener('pointermove', function (e) {
-    if (!moving) overlayEl.classList.toggle('at-edge', !press && Boolean(edgeAt(e)));
+    if (!moving) markEdge(press ? '' : edgeAt(e));
     if (!press || moving || Math.hypot(e.clientX - press.x, e.clientY - press.y) < 5) return;
     beginMoving(e, 'moving');
     window.overlay.drag(true);
@@ -658,6 +671,9 @@
   }
 
   window.addEventListener('resize', wakeWave);
+  window.addEventListener('resize', function () {
+    if (overlayEl.dataset.view === 'compact') recentre(); // room for more lines, or fewer
+  });
   ['pointerenter', 'pointerleave', 'focus', 'blur'].forEach(function (name) {
     seekBar.addEventListener(name, wakeWave);
   });
@@ -706,7 +722,7 @@
     } catch (e) {
       /* the local server did not answer: the general message fits */
     }
-    showNotice(PROBLEMS[reason] || PROBLEMS.spotify, reason === 'login');
+    showNotice(PROBLEMS[reason] || PROBLEMS.spotify, reason === 'login' && CONNECT);
     return false;
   }
 
@@ -777,19 +793,60 @@
   });
 
   let noticeTimer = null;
-  function showNotice(text, offerLogin) {
+  let noticeAction = null;
+  const CONNECT = { label: 'Connect', action: logIn };
+
+  function showNotice(text, button) {
     byId('noticeText').textContent = text;
-    byId('noticeBtn').hidden = !offerLogin;
+    byId('noticeBtn').hidden = !button;
+    byId('noticeBtn').textContent = button ? button.label : '';
+    noticeAction = button ? button.action : null;
     byId('notice').hidden = false;
     clearTimeout(noticeTimer);
-    noticeTimer = setTimeout(hideNotice, offerLogin ? 12000 : 6000);
+    noticeTimer = setTimeout(hideNotice, button ? 12000 : 6000);
   }
   function hideNotice() {
     byId('notice').hidden = true;
   }
   byId('noticeBtn').addEventListener('click', function () {
     hideNotice();
-    logIn();
+    noticeAction();
+  });
+
+  // ---------- updates ----------
+
+  let update = null; // the newer version, once there is one
+  let announced = null;
+
+  async function checkForUpdate() {
+    try {
+      update = (await (await fetch(API + '/api/update')).json()).version;
+    } catch (e) {
+      return;
+    }
+    const hint = byId('updateHint');
+    hint.hidden = !update;
+    hint.firstElementChild.textContent = 'Version ' + update + ' is out.';
+  }
+
+  // Said once for each version, when there are lyrics to say it over. Settings keep
+  // saying it.
+  function announceUpdate() {
+    if (!update || lyricsState !== 'ready' || !settingsEl.hidden || !setupEl.hidden) return;
+    if (clickThrough || !byId('notice').hidden || announced === update) return;
+    announced = update;
+    try {
+      if (localStorage.getItem('update-announced') === update) return;
+      localStorage.setItem('update-announced', update);
+    } catch (e) {
+      /* it will be said again next time */
+    }
+    showNotice('Version ' + update + ' is out.', { label: 'Download', action: window.overlay.openUpdate });
+  }
+
+  byId('updateHint').querySelector('a').addEventListener('click', function (e) {
+    e.preventDefault();
+    window.overlay.openUpdate();
   });
 
   // ---------- data ----------
@@ -941,6 +998,16 @@
     return index;
   }
 
+  // How many lines compact has room for on each side of the current one.
+  function linesBeside(active) {
+    if (overlayEl.dataset.view !== 'compact') return 1;
+    const line = parseFloat(getComputedStyle(lyricsLines[0]).fontSize) * 1.28 + 6;
+    const room = lyricsEl.clientHeight - 10 - (active ? active.offsetHeight : line);
+    // One each side may be a few pixels too many, and before the song starts it is all there is.
+    const usual = !active || room + 12 >= line * 2 ? 1 : 0;
+    return Math.max(usual, Math.floor(room / 2 / line));
+  }
+
   function updateLyricSync() {
     if (!lyricsLines.length || !songDuration) return;
 
@@ -948,11 +1015,13 @@
     if (index === activeLine) return;
     activeLine = index;
 
+    lyricsLines.forEach(function (line, i) { line.classList.toggle('active', i === index); });
+    const beside = linesBeside(lyricsLines[index]);
     lyricsLines.forEach(function (line, i) {
-      line.classList.toggle('active', i === index);
+      const away = Math.abs(i - index);
       line.classList.toggle('past', i < index);
-      line.classList.toggle('near', Math.abs(i - index) === 1); // all compact shows beside the current
-      line.style.setProperty('--away', Math.min(4, Math.abs(i - index)));
+      line.classList.toggle('near', away > 0 && away <= beside); // all compact shows beside the current
+      line.style.setProperty('--away', Math.min(4, away));
       line.tabIndex = i === Math.max(0, index) ? 0 : -1;
     });
 
@@ -1072,7 +1141,7 @@
   const SUGGEST_AFTER_DAYS = [0, 2, 7, 30];
 
   function suggestConnecting() {
-    if (loggedIn || needsLogin || lyricsState !== 'ready') return;
+    if (loggedIn || needsLogin || lyricsState !== 'ready' || !byId('notice').hidden) return;
     let past = { times: 0, at: 0 };
     try {
       past = JSON.parse(localStorage.getItem('connect-suggested')) || past;
@@ -1082,7 +1151,7 @@
     const wait = SUGGEST_AFTER_DAYS[Math.min(past.times, SUGGEST_AFTER_DAYS.length - 1)];
     if (Date.now() - past.at < wait * 24 * 60 * 60 * 1000) return;
     localStorage.setItem('connect-suggested', JSON.stringify({ times: past.times + 1, at: Date.now() }));
-    showNotice('Connect Spotify to follow your phone and web player too.', true);
+    showNotice('Connect Spotify to follow your phone and web player too.', CONNECT);
   }
 
   let lyricsRequest = 0;
@@ -1199,8 +1268,11 @@
   loadSettings();
   await refreshConfig();
   fetchAndRender(true);
+  checkForUpdate();
+  setInterval(checkForUpdate, 60 * 60 * 1000); // the server asks GitHub once a day
   let lastPoll = Date.now();
   setInterval(function () {
+    announceUpdate();
     if (Date.now() - lastPoll < (fromWindows || (!loggedIn && !needsLogin) ? 450 : 2950)) return;
     lastPoll = Date.now();
     fetchAndRender(false);

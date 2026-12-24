@@ -60,7 +60,7 @@
 
     <div id="lyrics" class="lyrics"></div>
 
-    <div id="notice" class="notice" role="status" hidden><span id="noticeText"></span><button id="noticeBtn" class="main-btn" hidden>Connect</button></div>
+    <div id="notice" class="notice" role="status" hidden><span id="noticeText"></span><button id="noticeBtn" class="main-btn" hidden></button></div>
 
     <section id="settings" class="panel" aria-label="Settings" hidden>
       <div class="row" role="radiogroup" aria-label="Layout">
@@ -130,6 +130,7 @@
         <button id="accountBtn" class="text-btn">Disconnect</button>
       </div>
       <p class="hint">Click a line to jump there. Out of step? Right‑click the line being sung.</p>
+      <p id="updateHint" class="hint" hidden><span></span> <a href="#">Download it</a></p>
 
       <div id="fontPicker" hidden>
         <input id="fontSearch" type="text" placeholder="Search your fonts…" autocomplete="off" spellcheck="false" aria-label="Search your fonts">

@@ -11,7 +11,8 @@ open it, play a song. No account or setup needed.
 
 - Lyrics follow the song line by line; click a line to jump there
 - Colours come from the album cover, or pick your own; use any font on your computer
-- Compact mode: three lines and the player on one small card, as wide as you like
+- Compact mode: three lines and the player on one small card; make it wider, or
+  taller for more lines
 - Click-through mode, so it never gets in the way of your work
 - Plain JavaScript and Electron, no framework, easy to change
 
@@ -27,6 +28,11 @@ open it, play a song. No account or setup needed.
 Windows may warn about an unknown publisher, because the installer is not signed:
 **More info → Run anyway**. If you would rather not, [run it from
 source](#run-from-source).
+
+When a newer version is out, the overlay says so once, with a **Download** button
+that opens the Releases page. Settings keep a link to it. Nothing is downloaded or
+installed by itself. Versions 1.3.0 and older do not tell you, so check Releases
+yourself if you have one of those.
 
 ### Connect Spotify (optional, better)
 
@@ -54,6 +60,7 @@ minutes, once:
 | Drag the progress bar | Jump anywhere in the song |
 | Scroll the lyrics | Read ahead; they return to the song after 4 seconds |
 | Drag the left or right side in Compact | Make it wider or narrower; the width is remembered |
+| Drag the top edge in Compact | Make it taller, for more lyric lines, or shorter; the height is remembered. An upper corner changes both |
 | Drag anywhere else | Move the window; it snaps to screen edges and remembers its place |
 | Previous, play/pause, next | Control Spotify |
 | Sliders button | Open settings; click anywhere outside them, or press <kbd>Esc</kbd>, to close |
@@ -68,7 +75,7 @@ then tries the Spotify app on this PC instead.
 
 | Setting | Choices |
 | --- | --- |
-| Layout | **Full**, or **Compact**: the last, current and next line above the player |
+| Layout | **Full**, or **Compact**: the last, current and next line above the player, or more if you make it taller |
 | Theme | **Album** (coloured by the current cover), **Dark**, **Light**, **Color** (any colour you pick with the slider) |
 | Background | **Solid**, **Sheer**, **Ghost** — only the panel fades, never the text. In Compact, **Ghost** looks like clear glass |
 | Font | **Sans**, **Serif**, **Mono**, **Hand**, or **Other**: any font installed on your computer. For the lyrics only |
@@ -141,6 +148,7 @@ in the install directory or the repo.
 ├── media.js          # Backup source: what Windows says Spotify is playing
 ├── media.ps1         # The script media.js runs to ask Windows
 ├── lyrics.js         # Lyrics lookup and timestamp parsing
+├── updates.js        # Asks GitHub whether a newer version is out
 ├── renderer.html     # UI markup
 ├── renderer.js       # Polling, lyric sync, settings, first-run setup
 ├── styles.css        # Styles

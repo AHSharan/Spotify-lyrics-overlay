@@ -8,6 +8,8 @@ const path = require('path');
 const fs = require('fs');
 const { findLyrics } = require('./lyrics.js');
 const media = require('./media.js');
+const { findUpdate } = require('./updates.js');
+const { version } = require('./package.json');
 
 const PORT_CANDIDATES = [8888, 8889, 8890];
 // Without additional_types, Spotify reports a podcast as playing but leaves out what it is.
@@ -268,6 +270,18 @@ function buildApp() {
     res.json({ ok: true });
   });
 
+  // The newer version, or null.
+  app.get('/api/update', async function (req, res) {
+    const newer = await findUpdate(version, readJson(paths.update, null), function (found) {
+      try {
+        writeJson(paths.update, found);
+      } catch (e) {
+        /* it will be asked again */
+      }
+    }, Date.now());
+    res.json({ version: newer });
+  });
+
   app.post('/logout', function (req, res) {
     clearTokens();
     res.json({ ok: true });
@@ -427,6 +441,7 @@ async function start(options) {
   paths = {
     config: path.join(options.userDataDir, 'config.json'),
     tokens: path.join(options.userDataDir, 'tokens.json'),
+    update: path.join(options.userDataDir, 'update.json'),
     lyricsCache: path.join(options.userDataDir, 'lyrics_cache')
   };
   openExternal = options.openExternal;

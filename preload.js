@@ -22,8 +22,8 @@ contextBridge.exposeInMainWorld('overlay', {
     ipcRenderer.send('drag', Boolean(active));
   },
   // Ends with drag(false), like moving does.
-  resize: function (side) {
-    ipcRenderer.send('resize', side);
+  resize: function (edge) {
+    ipcRenderer.send('resize', edge);
   },
   setLayout: function (view, compact) {
     ipcRenderer.send('set-layout', view, compact);
@@ -31,6 +31,9 @@ contextBridge.exposeInMainWorld('overlay', {
   // Fixed destination, chosen in main — the renderer cannot pass a URL through.
   openDashboard: function () {
     return ipcRenderer.invoke('open-dashboard');
+  },
+  openUpdate: function () {
+    return ipcRenderer.invoke('open-update');
   },
   // Main builds the address from these, for the same reason.
   openSong: function (song) {
