@@ -19,7 +19,7 @@ Free and open source. No account needed, no ads, no tracking.
   and a glass background.
 - **Easy to change.** Plain JavaScript and Electron, no framework.
 
-| Full | Compact, any size you like | Your own font and colour |
+| Full | Compact, dragged taller | Your own font and colour |
 | --- | --- | --- |
 | ![The full window: song, player and lyrics](docs/full.png) | ![The compact card, dragged taller to show nine lines](docs/compact.png) | ![A green window with handwritten lyrics](docs/own.png) |
 
