@@ -1,15 +1,17 @@
 /* Every colour comes from a hue and a chroma at fixed lightness, so text stays
    readable whatever colour the album cover turns out to be. */
-@property --hue { syntax: '<number>'; inherits: true; initial-value: 280; }
-@property --chroma { syntax: '<number>'; inherits: true; initial-value: 0; }
+@property --tint-a { syntax: '<number>'; inherits: true; initial-value: 0; }
+@property --tint-b { syntax: '<number>'; inherits: true; initial-value: 0; }
 
 :root {
-  --hue: 280;
-  --chroma: 0;      /* how colourful the panel is, 0 to about 0.08 */
+  /* The cover's colour as a point on the colour wheel. Songs melt into each other
+     straight across it: turning the hue instead would pass through green on the way. */
+  --hue: atan2(var(--tint-b), var(--tint-a));
+  --chroma: hypot(var(--tint-a), var(--tint-b)); /* how colourful the panel is, 0 to about 0.08 */
   --panel-alpha: 0.98;
   --lyric-size: 18px;
   --lyric-font: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
-  transition: --hue 0.5s ease, --chroma 0.5s ease; /* songs melt into each other */
+  transition: --tint-a 0.5s ease, --tint-b 0.5s ease;
 }
 
 /* The panel is lit from the top corner: three steps of one colour. */

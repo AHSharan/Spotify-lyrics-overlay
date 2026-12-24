@@ -489,8 +489,9 @@
   }
 
   function setTint(colour) {
-    document.documentElement.style.setProperty('--hue', colour.hue.toFixed(1));
-    document.documentElement.style.setProperty('--chroma', colour.chroma.toFixed(4));
+    const angle = colour.hue * Math.PI / 180;
+    document.documentElement.style.setProperty('--tint-a', (colour.chroma * Math.cos(angle)).toFixed(5));
+    document.documentElement.style.setProperty('--tint-b', (colour.chroma * Math.sin(angle)).toFixed(5));
   }
 
   const NO_TINT = { hue: 280, chroma: 0.008 };
