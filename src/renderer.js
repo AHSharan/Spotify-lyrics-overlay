@@ -43,6 +43,7 @@
   let lastPollTime = 0; // Date.now() when that poll landed
   let isPlaying = false;
   let songDuration = 0;
+  let lyricsDuration = 0; // the length the lyrics were looked up with
   let manualSyncOffset = 0;
 
   let autoScrollEnabled = true;
@@ -68,8 +69,10 @@
       hasClientId = cfg.hasClientId;
       needsLogin = cfg.needsLogin;
       loggedIn = cfg.loggedIn;
-      if (needsLogin) setupEl.hidden = hasClientId;
-      byId('skipSetupBtn').hidden = byId('setupWhy').hidden = needsLogin;
+      if (needsLogin && !hasClientId) setupEl.hidden = false;
+      byId('setupWhy').hidden = needsLogin;
+      byId('skipSetupBtn').hidden = needsLogin && !hasClientId;
+      byId('clientIdHint').hidden = loggedIn || !hasClientId;
       accountEl.textContent = loggedIn ? 'Connected' : 'Spotify';
       accountBtn.textContent = loggedIn ? 'Disconnect' : 'Connect';
       applyLayout();
@@ -118,15 +121,23 @@
 
   // ---------- controls ----------
 
-  function logIn() {
-    if (!hasClientId) {
-      setupEl.hidden = false;
-      applyLayout();
-      clientIdInput.focus();
-      return;
-    }
-    fetch(API + '/login').catch(function () {});
+  function askForClientId() {
+    setupError.textContent = '';
+    setupEl.hidden = false;
+    applyLayout();
+    clientIdInput.select();
   }
+
+  function logIn() {
+    if (!hasClientId) return askForClientId();
+    fetch(API + '/login', { method: 'POST' }).catch(function () {});
+  }
+
+  byId('clientIdHint').lastElementChild.addEventListener('click', function (e) {
+    e.preventDefault();
+    showSettings(false);
+    askForClientId();
+  });
 
   accountBtn.addEventListener('click', async function () {
     showSettings(false);
@@ -174,17 +185,29 @@
 
   // Dragging works from anywhere that is not a control. It only begins after a
   // few pixels, so clicking a lyric line still jumps to it.
-  const NOT_DRAGGABLE = 'input, label, a, code, button:not(.line)';
+  const NOT_DRAGGABLE = 'input, select, label, a, code, button:not(.line)';
   let press = null;
   let moving = false;
 
-  // The compact window can be made wider or narrower by its sides.
+  // The compact window can be resized by its sides, top and upper corners.
   const EDGE = 8;
+  const CORNER = 18; // more than an edge, as much of it is rounded away
 
   function edgeAt(e) {
     if (overlayEl.dataset.layout !== 'compact') return '';
+    const fromRight = window.innerWidth - 1 - e.clientX;
+    // The bar and the settings have a set height.
+    const fromTop = overlayEl.dataset.view === 'compact' ? e.clientY : Infinity;
+    if (fromTop < CORNER && e.clientX < CORNER) return 'top-left';
+    if (fromTop < CORNER && fromRight < CORNER) return 'top-right';
     if (e.clientX < EDGE) return 'left';
-    return e.clientX >= window.innerWidth - EDGE ? 'right' : '';
+    if (fromRight < EDGE) return 'right';
+    return fromTop < EDGE ? 'top' : '';
+  }
+
+  function markEdge(edge) {
+    overlayEl.classList.toggle('at-edge', Boolean(edge));
+    overlayEl.dataset.edge = edge;
   }
 
   function beginMoving(e, name) {
@@ -196,6 +219,7 @@
   overlayEl.addEventListener('pointerdown', function (e) {
     const edge = e.button === 0 && edgeAt(e);
     if (edge) {
+      markEdge(edge);
       beginMoving(e, 'resizing');
       window.overlay.resize(edge);
       return;
@@ -205,7 +229,7 @@
   });
 
   overlayEl.addEventListener('pointermove', function (e) {
-    if (!moving) overlayEl.classList.toggle('at-edge', !press && Boolean(edgeAt(e)));
+    if (!moving) markEdge(press ? '' : edgeAt(e));
     if (!press || moving || Math.hypot(e.clientX - press.x, e.clientY - press.y) < 5) return;
     beginMoving(e, 'moving');
     window.overlay.drag(true);
@@ -234,9 +258,9 @@
     layout: ['full', 'compact'],
     theme: ['album', 'dark', 'light', 'custom'],
     opacity: ['solid', 'translucent', 'ghost'],
-    font: ['sans', 'serif', 'mono', 'hand'],
+    font: ['sans', 'serif', 'mono', 'hand', 'other'],
     size: ['medium', 'small', 'large'],
-    align: ['left', 'center']
+    align: ['left', 'center', 'hidden'] // hidden leaves only the player
   };
 
   const LOOK = 2; // raise this when the defaults change enough to be worth showing
@@ -248,6 +272,80 @@
     hueEl.value = value;
     overlayEl.style.setProperty('--picked', hueEl.value);
   }
+
+  // The font behind Other: any that is installed on this computer. If it is
+  // uninstalled later, styles.css falls back to Sans.
+  const NOT_FOR_TEXT = /wingdings|webdings|marlett|symbol|emoji|icons|mdl2|mt extra|ms outlook|dingbats|ornaments|braille/i;
+  const fontPicker = byId('fontPicker');
+  const fontSearch = byId('fontSearch');
+  const fontList = byId('fontList');
+  let otherFont = '';
+  let installedFonts = [];
+
+  function setOtherFont(name) {
+    otherFont = name;
+    overlayEl.style.setProperty('--other-font', name ? JSON.stringify(name) : 'system-ui');
+    byId('pickedFont').textContent = name || 'Choose…';
+  }
+
+  function listFonts() {
+    const wanted = fontSearch.value.trim().toLowerCase();
+    const found = installedFonts.filter(function (name) { return name.toLowerCase().includes(wanted); });
+    fontList.replaceChildren.apply(fontList, found.map(function (name) {
+      const option = new Option(name, name, false, name === otherFont);
+      option.style.fontFamily = JSON.stringify(name);
+      return option;
+    }));
+    fontList.hidden = !found.length;
+    byId('fontStatus').textContent = found.length ? '' : 'No font with that name.';
+  }
+
+  async function showFontPicker(open) {
+    fontPicker.hidden = !open;
+    if (!open) return;
+    fontSearch.value = '';
+    fontSearch.focus();
+    if (installedFonts.length) listFonts();
+    else byId('fontStatus').textContent = 'Looking for your fonts…';
+    try {
+      const faces = await window.queryLocalFonts();
+      installedFonts = Array.from(new Set(faces.map(function (face) { return face.family; })))
+        .filter(function (name) { return !NOT_FOR_TEXT.test(name); })
+        .sort(function (a, b) { return a.localeCompare(b); });
+      listFonts();
+    } catch (e) {
+      byId('fontStatus').textContent = 'Your fonts could not be read.';
+    }
+  }
+
+  function pickFont(name) {
+    setOtherFont(name);
+    saveSettings();
+    recentre();
+  }
+
+  function closeFontPicker() {
+    showFontPicker(false);
+    byId('pickFontBtn').focus();
+  }
+
+  byId('pickFontBtn').addEventListener('click', function () { showFontPicker(true); });
+  fontSearch.addEventListener('input', listFonts);
+  fontList.addEventListener('change', function () { pickFont(fontList.value); });
+  fontList.addEventListener('click', function (e) {
+    if (e.target.tagName === 'OPTION') closeFontPicker();
+  });
+  fontPicker.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') {
+      e.stopPropagation(); // back to settings, rather than out of them
+      closeFontPicker();
+    } else if (e.key === 'ArrowDown' && e.target === fontSearch) {
+      fontList.focus();
+    } else if (e.key === 'Enter' && fontList.options.length) {
+      if (e.target === fontSearch) pickFont(fontList.options[0].value);
+      closeFontPicker();
+    }
+  });
 
   function loadSettings() {
     let saved = {};
@@ -266,10 +364,11 @@
       ).checked = true;
     });
     setHue(Number.isFinite(saved.hue) ? saved.hue : 300);
+    setOtherFont(typeof saved.otherFont === 'string' ? saved.otherFont : '');
   }
 
   function saveSettings() {
-    const all = { look: LOOK, hue: Number(hueEl.value) };
+    const all = { look: LOOK, hue: Number(hueEl.value), otherFont: otherFont };
     Object.keys(SETTINGS).forEach(function (name) { all[name] = overlayEl.dataset[name]; });
     try {
       localStorage.setItem('overlay-settings', JSON.stringify(all));
@@ -288,13 +387,15 @@
     if (!SETTINGS[e.target.name]) return;
     overlayEl.dataset[e.target.name] = e.target.value;
     saveSettings();
-    if (e.target.name === 'layout') applyLayout();
+    if (e.target.name === 'layout' || e.target.name === 'align') applyLayout();
     paintStatus();
     recentre(); // font, text size and layout move every line
+    if (e.target.value === 'other' && !otherFont) showFontPicker(true);
   });
 
   function showSettings(open) {
     settingsEl.hidden = !open;
+    showFontPicker(false);
     settingsBtn.setAttribute('aria-expanded', String(open));
     applyLayout();
   }
@@ -467,7 +568,7 @@
   // when it pauses, and swells under the pointer. Every value follows its target
   // on a spring, which is what makes a drag or a jump feel fluid.
   const wave = { at: spring(0, 420, 36), swell: spring(0, 480, 26), height: spring(0, 240, 20), phase: 0 };
-  const WAVE_LENGTH = 32;
+  const WAVE_LENGTH = 24;
   let waveFrame = null;
   let waveTime = 0;
   let waveInk = null;
@@ -513,14 +614,14 @@
     wave.at.target = (position / songDuration) * width;
     wave.swell.target = touched ? 1 : 0;
     const calm = reducedMotion.matches;
-    wave.height.target = calm ? 0 : dragging ? 1.6 : isPlaying ? (touched ? 1.3 : 0.9) : 0;
+    wave.height.target = calm ? 0 : dragging ? 3.4 : isPlaying ? (touched ? 2.8 : 2) : 0;
     settle(wave.at, dt);
     settle(wave.swell, dt);
     settle(wave.height, dt);
     if (calm) wave.at.value = wave.at.target;
     // A quick drag throws the wave higher, and it settles as the hand slows.
-    const throwUp = calm ? 0 : Math.min(0.8, Math.abs(wave.at.speed) / 600);
-    wave.phase += dt * (isPlaying ? 9 : 0) + (wave.at.speed * dt) / 6;
+    const throwUp = calm ? 0 : Math.min(3, Math.abs(wave.at.speed) / 260);
+    wave.phase += dt * (isPlaying ? 16 : 0) + (wave.at.speed * dt) / 6;
 
     const scale = window.devicePixelRatio || 1;
     if (waveEl.width !== Math.round(width * scale) || waveEl.height !== Math.round(height * scale)) {
@@ -543,7 +644,8 @@
     const thick = 3 + swell * 1.6;
     const inset = thick / 2;
     const head = Math.max(inset + 1, Math.min(width - inset - 1, wave.at.value));
-    const amplitude = Math.max(0, wave.height.value) + throwUp;
+    // The canvas is lower in compact, so the highest throws stop at its edge.
+    const amplitude = Math.min(middle - inset - 0.5, Math.max(0, wave.height.value) + throwUp);
 
     if (head + 7 < width - inset) {
       ctx.strokeStyle = waveInk.rest;
@@ -580,6 +682,9 @@
   }
 
   window.addEventListener('resize', wakeWave);
+  window.addEventListener('resize', function () {
+    if (overlayEl.dataset.view === 'compact') recentre(); // room for more lines, or fewer
+  });
   ['pointerenter', 'pointerleave', 'focus', 'blur'].forEach(function (name) {
     seekBar.addEventListener(name, wakeWave);
   });
@@ -597,7 +702,8 @@
       }
     }
     const estimated = lyricsState === 'ready' && !lineTimes;
-    const line = [estimated ? 'Approximate timing' : '', subtitleNote, subtitle].filter(Boolean).join(' · ');
+    const aboutLyrics = lyricsHidden() ? '' : estimated ? 'Approximate timing' : subtitleNote;
+    const line = [aboutLyrics, subtitle].filter(Boolean).join(' · ');
     if (subtitleEl.textContent !== line) subtitleEl.textContent = subtitleEl.title = line;
     wakeWave();
   }
@@ -628,7 +734,7 @@
     } catch (e) {
       /* the local server did not answer: the general message fits */
     }
-    showNotice(PROBLEMS[reason] || PROBLEMS.spotify, reason === 'login');
+    showNotice(PROBLEMS[reason] || PROBLEMS.spotify, reason === 'login' && CONNECT);
     return false;
   }
 
@@ -699,19 +805,61 @@
   });
 
   let noticeTimer = null;
-  function showNotice(text, offerLogin) {
+  let noticeAction = null;
+  const CONNECT = { label: 'Connect', action: logIn };
+
+  function showNotice(text, button) {
     byId('noticeText').textContent = text;
-    byId('noticeBtn').hidden = !offerLogin;
+    byId('noticeBtn').hidden = !button;
+    byId('noticeBtn').textContent = button ? button.label : '';
+    noticeAction = button ? button.action : null;
     byId('notice').hidden = false;
     clearTimeout(noticeTimer);
-    noticeTimer = setTimeout(hideNotice, offerLogin ? 12000 : 6000);
+    noticeTimer = setTimeout(hideNotice, button ? 12000 : 6000);
   }
   function hideNotice() {
     byId('notice').hidden = true;
   }
   byId('noticeBtn').addEventListener('click', function () {
     hideNotice();
-    logIn();
+    noticeAction();
+  });
+
+  // ---------- updates ----------
+
+  let update = null; // the newer version, once there is one
+  let announced = null;
+
+  async function checkForUpdate() {
+    try {
+      update = (await (await fetch(API + '/api/update')).json()).version;
+    } catch (e) {
+      return;
+    }
+    const hint = byId('updateHint');
+    hint.hidden = !update;
+    hint.firstElementChild.textContent = 'Version ' + update + ' is out.';
+  }
+
+  // Said once for each version, when there are lyrics to say it over. Settings keep
+  // saying it.
+  function announceUpdate() {
+    if (!update || lyricsState !== 'ready' || !settingsEl.hidden || !setupEl.hidden) return;
+    if (lyricsHidden()) return; // it would cover the player
+    if (clickThrough || !byId('notice').hidden || announced === update) return;
+    announced = update;
+    try {
+      if (localStorage.getItem('update-announced') === update) return;
+      localStorage.setItem('update-announced', update);
+    } catch (e) {
+      /* it will be said again next time */
+    }
+    showNotice('Version ' + update + ' is out.', { label: 'Download', action: window.overlay.openUpdate });
+  }
+
+  byId('updateHint').querySelector('a').addEventListener('click', function (e) {
+    e.preventDefault();
+    window.overlay.openUpdate();
   });
 
   // ---------- data ----------
@@ -871,6 +1019,16 @@
     return index;
   }
 
+  // How many lines compact has room for on each side of the current one.
+  function linesBeside(active) {
+    if (overlayEl.dataset.view !== 'compact') return 1;
+    const line = parseFloat(getComputedStyle(lyricsLines[0]).fontSize) * 1.28 + 6;
+    const room = lyricsEl.clientHeight - 10 - (active ? active.offsetHeight : line);
+    // One each side may be a few pixels too many, and before the song starts it is all there is.
+    const usual = !active || room + 12 >= line * 2 ? 1 : 0;
+    return Math.max(usual, Math.floor(room / 2 / line));
+  }
+
   function updateLyricSync() {
     if (!lyricsLines.length || !songDuration) return;
 
@@ -878,11 +1036,13 @@
     if (index === activeLine) return;
     activeLine = index;
 
+    lyricsLines.forEach(function (line, i) { line.classList.toggle('active', i === index); });
+    const beside = linesBeside(lyricsLines[index]);
     lyricsLines.forEach(function (line, i) {
-      line.classList.toggle('active', i === index);
+      const away = Math.abs(i - index);
       line.classList.toggle('past', i < index);
-      line.classList.toggle('near', Math.abs(i - index) === 1); // all compact shows beside the current
-      line.style.setProperty('--away', Math.min(4, Math.abs(i - index)));
+      line.classList.toggle('near', away > 0 && away <= beside); // all compact shows beside the current
+      line.style.setProperty('--away', Math.min(4, away));
       line.tabIndex = i === Math.max(0, index) ? 0 : -1;
     });
 
@@ -952,6 +1112,7 @@
   // Podcasts have no lyrics to look up, so they get the slim bar straight away.
   function showEpisode(key) {
     trackKey = key; // also discards any lyrics still on their way
+    lyricsDuration = songDuration;
     lyricsState = 'missing';
     showMessage('Podcasts have no lyrics.');
     setMinimized(true);
@@ -961,6 +1122,7 @@
     trackKey = key;
     lyricsState = 'loading';
     manualSyncOffset = 0;
+    lyricsDuration = songDuration;
     showMessage('Finding lyrics…');
 
     const request = (lyricsRequest += 1);
@@ -1002,7 +1164,8 @@
   const SUGGEST_AFTER_DAYS = [0, 2, 7, 30];
 
   function suggestConnecting() {
-    if (loggedIn || needsLogin || lyricsState !== 'ready') return;
+    if (loggedIn || needsLogin || lyricsState !== 'ready' || !byId('notice').hidden) return;
+    if (lyricsHidden()) return; // it would cover the player
     let past = { times: 0, at: 0 };
     try {
       past = JSON.parse(localStorage.getItem('connect-suggested')) || past;
@@ -1012,7 +1175,7 @@
     const wait = SUGGEST_AFTER_DAYS[Math.min(past.times, SUGGEST_AFTER_DAYS.length - 1)];
     if (Date.now() - past.at < wait * 24 * 60 * 60 * 1000) return;
     localStorage.setItem('connect-suggested', JSON.stringify({ times: past.times + 1, at: Date.now() }));
-    showNotice('Connect Spotify to follow your phone and web player too.', true);
+    showNotice('Connect Spotify to follow your phone and web player too.', CONNECT);
   }
 
   let lyricsRequest = 0;
@@ -1070,7 +1233,9 @@
     const cover = coverUrl(item);
     if (cover || !fromDesktop || Date.now() - songSeenAt > 2500) setCover(cover);
     const retry = lyricsState === 'failed' && Date.now() >= retryLyricsAt;
-    if (force || key !== trackKey || retry) {
+    // Windows can name the new song while still giving the length of the last one.
+    const corrected = songDuration && Math.abs(songDuration - lyricsDuration) > 3000;
+    if (force || key !== trackKey || retry || corrected) {
       const isEpisode = item.type === 'episode';
       setHeader(
         item.name,
@@ -1083,6 +1248,7 @@
       timelineEl.hidden = !songDuration;
       if (isEpisode) showEpisode(key);
       else loadLyrics(item, key);
+      applyLayout(); // with the lyrics hidden, the player need not wait for them
     }
 
     if (isPlaying) startAutoScroll();
@@ -1096,6 +1262,11 @@
   let minimized = true;
   let shrinkTimer = null;
 
+  // Without a song there may be a message to read, so nothing is hidden then.
+  function lyricsHidden() {
+    return overlayEl.dataset.align === 'hidden' && Boolean(trackKey);
+  }
+
   function setMinimized(value) {
     minimized = value;
     applyLayout();
@@ -1107,12 +1278,14 @@
     const compact = overlayEl.dataset.layout === 'compact';
     let view = 'full';
     if (settingsEl.hidden && setupEl.hidden) {
-      if (minimized) view = 'bar';
+      if (lyricsHidden()) view = compact || timelineEl.hidden ? 'bar' : 'player';
+      else if (minimized) view = 'bar';
       else if (compact && trackKey) view = 'compact';
     }
 
     clearTimeout(shrinkTimer);
-    if (view === 'bar' && !compact) {
+    const growing = view === 'full' || (view === 'player' && overlayEl.dataset.view === 'bar');
+    if (!compact && !growing) {
       shrinkTimer = setTimeout(function () {
         window.overlay.setLayout(view, compact);
       }, 210); // after the CSS height transition
@@ -1134,8 +1307,11 @@
   loadSettings();
   await refreshConfig();
   fetchAndRender(true);
+  checkForUpdate();
+  setInterval(checkForUpdate, 60 * 60 * 1000); // the server asks GitHub once a day
   let lastPoll = Date.now();
   setInterval(function () {
+    announceUpdate();
     if (Date.now() - lastPoll < (fromDesktop || (!loggedIn && !needsLogin) ? 450 : 2950)) return;
     lastPoll = Date.now();
     fetchAndRender(false);

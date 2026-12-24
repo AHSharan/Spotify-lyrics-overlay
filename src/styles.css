@@ -70,6 +70,9 @@
 .overlay[data-font="serif"] { --lyric-font: Georgia, Cambria, serif; }
 .overlay[data-font="mono"] { --lyric-font: 'Cascadia Mono', 'SF Mono', Menlo, Consolas, monospace; }
 .overlay[data-font="hand"] { --lyric-font: 'Segoe Print', 'Bradley Hand', 'Comic Sans MS', cursive; }
+.overlay[data-font="other"] { --lyric-font: var(--other-font), 'Segoe UI', system-ui, sans-serif; }
+/* Many fonts, pixel ones above all, have no bold, and a faked one is a smudge. */
+.overlay[data-font="other"] .lyrics { font-synthesis-weight: none; }
 .overlay[data-size="small"] { --lyric-size: 15px; }
 .overlay[data-size="large"] { --lyric-size: 22px; }
 
@@ -139,6 +142,7 @@ body {
 
 /* main.js sizes the window to match each view (HEIGHTS, windowWidth). */
 .overlay[data-view="bar"] { height: 70px; }
+.overlay[data-view="player"] { height: 126px; }
 .overlay[data-view="bar"][data-layout="full"] .timeline { visibility: hidden; }
 
 /* Thin backgrounds lose contrast over a busy desktop, so outline the text. */
@@ -149,10 +153,15 @@ body {
 /* Anywhere that is not a control moves the window. */
 .overlay { cursor: grab; }
 .overlay.moving, .overlay.moving * { cursor: grabbing !important; }
-.overlay:is(.at-edge, .resizing), .overlay:is(.at-edge, .resizing) * { cursor: ew-resize !important; }
+.overlay:is(.at-edge, .resizing) { --pull: ew-resize; }
+.overlay[data-edge="top"] { --pull: ns-resize; }
+.overlay[data-edge="top-left"] { --pull: nwse-resize; }
+.overlay[data-edge="top-right"] { --pull: nesw-resize; }
+.overlay:is(.at-edge, .resizing), .overlay:is(.at-edge, .resizing) * { cursor: var(--pull) !important; }
 
-/* Marks the sides of the bar as something to pull. */
-.overlay[data-layout="compact"]::after {
+/* Marks the side and the top as something to pull. */
+.overlay[data-layout="compact"]::after,
+.overlay[data-view="compact"]::before {
   position: absolute;
   right: 4px;
   bottom: 23px;
@@ -165,8 +174,11 @@ body {
   transition: opacity 0.1s ease;
   pointer-events: none;
 }
-.overlay[data-layout="compact"]:hover::after { opacity: 0.4; }
-.overlay[data-layout="compact"]:is(.at-edge, .resizing)::after { opacity: 1; }
+.overlay[data-view="compact"]::before { top: 4px; right: calc(50% - 12px); bottom: auto; width: 24px; height: 3px; }
+.overlay[data-layout="compact"]:hover::after,
+.overlay[data-view="compact"]:hover::before { opacity: 0.4; }
+.overlay[data-layout="compact"]:is([data-edge$="left"], [data-edge$="right"]):is(:hover, .resizing)::after,
+.overlay[data-view="compact"][data-edge^="top"]:is(:hover, .resizing)::before { opacity: 1; }
 
 /* ---- header ---- */
 
@@ -340,6 +352,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   transition: opacity 0.2s ease, color 0.2s ease, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Out of sight has to mean out of reach of the Tab key too. */
+.overlay[data-align="hidden"]:not([data-view="full"]) .lyrics { visibility: hidden; }
 .overlay[data-align="center"] .line { text-align: center; transform-origin: center; }
 .line.past { opacity: calc(0.62 - var(--away, 4) * 0.11); }
 .line.active { opacity: 1; color: var(--line); transform: none; }
@@ -394,7 +408,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 }
 
 .overlay[data-view="compact"] {
-  height: 200px;
+  height: 100vh; /* main.js decides it, and the top can be dragged */
   padding: 0;
   border-width: 0;
 }
@@ -437,12 +451,64 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .overlay[data-view="compact"] .line.active { -webkit-line-clamp: 2; }
 /* Dimmed, not see-through: a transparent line would vanish over a white window. */
 .overlay[data-view="compact"] .line { opacity: 1; }
-.overlay[data-view="compact"] .line.near { color: color-mix(in oklab, var(--text) 80%, var(--panel-opaque)); }
-.overlay[data-view="compact"] .line.near.past { color: color-mix(in oklab, var(--text) 62%, var(--panel-opaque)); }
+.overlay[data-view="compact"] .line.near { color: color-mix(in oklab, var(--text) calc(85% - var(--away) * 5%), var(--panel-opaque)); }
+.overlay[data-view="compact"] .line.near.past { color: color-mix(in oklab, var(--text) calc(67% - var(--away) * 5%), var(--panel-opaque)); }
 .overlay[data-view="compact"] .lyrics .line.near:hover { color: var(--text); background: none; }
 
 @starting-style {
   .overlay[data-view="compact"] .line.near { opacity: 0; transform: translateY(12px) scale(0.84); }
+}
+
+/* Ghost in compact is a sheet of clear glass: barely tinted, bright where its edge
+   catches the light. What is behind stays sharp, as a see-through window cannot blur
+   the desktop. Settings opened over it get the ordinary surface. */
+.overlay[data-layout="compact"][data-opacity="ghost"]:not(:has(.panel:not([hidden]))) {
+  --glass-tint: oklch(var(--low) / 0.34);
+  --glass-shine: oklch(1 0 0 / 0.2);
+  --glass-rim: oklch(1 0 0 / 0.85);
+  --panel-alpha: 1;
+  --text-2: color-mix(in oklab, var(--text) 90%, var(--panel-opaque));
+  border-color: transparent;
+
+  .backdrop {
+    background: linear-gradient(165deg, var(--glass-shine), transparent 38% 78%, oklch(1 0 0 / 0.1)), var(--glass-tint);
+    border: 0;
+    border-radius: 24px;
+    box-shadow: inset 0 0 18px oklch(1 0 0 / 0.16), inset 0 -10px 18px -12px oklch(1 0 0 / 0.35);
+  }
+
+  .backdrop img { opacity: 0.22; }
+
+  /* The rim: a border that is a gradient, brightest at two opposite corners. */
+  .backdrop::after {
+    position: absolute;
+    inset: 0;
+    padding: 1.5px;
+    content: '';
+    background: linear-gradient(135deg, var(--glass-rim), oklch(1 0 0 / 0.18) 28% 70%, var(--glass-rim));
+    border-radius: inherit;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  }
+
+  /* Small things need the most help over a white page. */
+  .line.near.past { color: color-mix(in oklab, var(--text) 74%, var(--panel-opaque)); }
+  .line.near:not(.past) { color: var(--text-2); }
+  :is(.transport, .controls) .icon, #wave { filter: drop-shadow(0 0 2px var(--halo)); }
+
+  .play {
+    color: var(--text);
+    background: oklch(1 0 0 / 0.2);
+    box-shadow: inset 0 1px 1px oklch(1 0 0 / 0.6), inset 0 0 0 1px oklch(1 0 0 / 0.16), inset 0 -4px 8px -4px oklch(1 0 0 / 0.4);
+  }
+
+  .play:hover { background: oklch(1 0 0 / 0.3); }
+}
+
+.overlay[data-theme="light"][data-layout="compact"][data-opacity="ghost"]:not(:has(.panel:not([hidden]))) {
+  --glass-tint: oklch(1 0 0 / 0.42);
+
+  .backdrop { box-shadow: inset 0 0 0 1.5px oklch(0 0 0 / 0.14), inset 0 0 18px oklch(1 0 0 / 0.3); }
+  .play { box-shadow: inset 0 0 0 1px oklch(0 0 0 / 0.14); }
 }
 
 /* ---- notices ---- */
@@ -465,6 +531,9 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 
 .notice span { flex: 1; }
 .overlay[data-layout="compact"] .notice { bottom: 78px; }
+/* The bar has no room beside the song, so a notice covers it, but never the lock. */
+.overlay[data-view="bar"] .notice { inset: 6px; padding: 4px 10px; font-size: 11px; line-height: 1.25; }
+.overlay[data-view="bar"]:has(#unlockBtn:not([hidden])) .notice { right: 80px; }
 
 /* ---- settings and first run ---- */
 
@@ -509,11 +578,47 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .choices input:focus-visible + span { outline: 2px solid var(--text); outline-offset: 1px; }
 
 /* Each font's name is written in it. */
+.fonts { gap: 1px; }
+.fonts span { font-size: 11px; }
 .fonts [value="serif"] + span { font-family: Georgia, Cambria, serif; }
 .fonts [value="mono"] + span { font-family: 'Cascadia Mono', 'SF Mono', Menlo, Consolas, monospace; }
 .fonts [value="hand"] + span { font-family: 'Segoe Print', 'Bradley Hand', 'Comic Sans MS', cursive; line-height: 17px; }
 
 .overlay:not([data-theme="custom"]) .color-row { display: none; }
+
+.overlay:not([data-font="other"]) .other-font-row { display: none; }
+/* The panel has room for one extra row, not two and the hint. */
+.overlay[data-font="other"] #settings > .hint:not(#updateHint, #clientIdHint) { display: none; }
+.overlay[data-font="other"][data-theme="custom"] #updateHint { display: none; }
+.overlay[data-font="other"][data-theme="custom"] #settings:has(#clientIdHint:not([hidden])) { gap: 3px; }
+#pickFontBtn { min-width: 0; }
+#pickedFont { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Covers the settings while a font is being chosen. */
+#settings:has(> #fontPicker:not([hidden])) > :not(#fontPicker) { display: none; }
+#fontPicker { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+#fontPicker[hidden] { display: none; }
+#fontStatus:empty { display: none; }
+#settings #fontStatus { margin: 0; }
+#fontList {
+  flex: 1;
+  min-height: 0;
+  padding: 4px;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--fill);
+  border: 0;
+  border-radius: 9px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fill-strong) transparent;
+}
+#fontList option { padding: 5px 8px; border-radius: 6px; cursor: pointer; }
+#fontList option:hover { background: var(--fill); }
+/* The browser insists on its own colours for the chosen one, except through these. */
+#fontList { color-scheme: dark; }
+.overlay[data-theme="light"] #fontList { color-scheme: light; }
+#fontList option:checked { -webkit-text-fill-color: var(--text); }
+:is(#fontSearch, #fontList):focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
 
 #hue {
   flex: 1;
@@ -540,12 +645,16 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .hint { font-size: 12px; color: var(--text-2); }
 .hint a { color: var(--accent); }
 #settings .hint { margin-top: auto; }
+/* There is room for one: a way out of trouble first, then news, then the tip. */
+#settings > .hint:has(~ .hint:not([hidden])):not(#clientIdHint),
+#clientIdHint:not([hidden]) ~ .hint { display: none; }
 
 #setup > label { margin-bottom: -5px; }
+#setup > .text-btn { flex: none; }
 
-#setup input {
+#setup input,
+#fontSearch {
   padding: 9px 10px;
-  font: 12px ui-monospace, Consolas, monospace;
   color: var(--text);
   caret-color: var(--accent);
   background: var(--fill);
@@ -553,7 +662,9 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   border-radius: 9px;
 }
 
-#setup input::placeholder { color: var(--text-2); }
+#setup input { font: 12px ui-monospace, Consolas, monospace; }
+#fontSearch { font: inherit; }
+:is(#setup input, #fontSearch)::placeholder { color: var(--text-2); }
 
 #setup code {
   padding: 8px 10px;

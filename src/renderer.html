@@ -60,7 +60,7 @@
 
     <div id="lyrics" class="lyrics"></div>
 
-    <div id="notice" class="notice" role="status" hidden><span id="noticeText"></span><button id="noticeBtn" class="main-btn" hidden>Connect</button></div>
+    <div id="notice" class="notice" role="status" hidden><span id="noticeText"></span><button id="noticeBtn" class="main-btn" hidden></button></div>
 
     <section id="settings" class="panel" aria-label="Settings" hidden>
       <div class="row" role="radiogroup" aria-label="Layout">
@@ -98,7 +98,12 @@
           <label><input type="radio" name="font" value="serif"><span>Serif</span></label>
           <label><input type="radio" name="font" value="mono"><span>Mono</span></label>
           <label><input type="radio" name="font" value="hand"><span>Hand</span></label>
+          <label><input type="radio" name="font" value="other"><span>Other</span></label>
         </div>
+      </div>
+      <div class="row other-font-row">
+        <span class="row-name" aria-hidden="true">Other font</span>
+        <button id="pickFontBtn" class="text-btn"><span id="pickedFont">Choose…</span></button>
       </div>
       <div class="row" role="radiogroup" aria-label="Text size">
         <span class="row-name" aria-hidden="true">Text size</span>
@@ -108,11 +113,12 @@
           <label><input type="radio" name="size" value="large" aria-label="Large"><span>L</span></label>
         </div>
       </div>
-      <div class="row" role="radiogroup" aria-label="Lyrics position">
-        <span class="row-name" aria-hidden="true">Position</span>
+      <div class="row" role="radiogroup" aria-label="Lyrics">
+        <span class="row-name" aria-hidden="true">Lyrics</span>
         <div class="choices">
           <label><input type="radio" name="align" value="left"><span>Left</span></label>
           <label><input type="radio" name="align" value="center"><span>Center</span></label>
+          <label><input type="radio" name="align" value="hidden"><span>Hide</span></label>
         </div>
       </div>
       <div class="row">
@@ -125,12 +131,20 @@
         <button id="accountBtn" class="text-btn">Disconnect</button>
       </div>
       <p class="hint">Click a line to jump there. Out of step? Right‑click the line being sung.</p>
+      <p id="clientIdHint" class="hint" hidden>Connecting fails? <a href="#">Change your Client ID</a></p>
+      <p id="updateHint" class="hint" hidden><span></span> <a href="#">Download it</a></p>
+
+      <div id="fontPicker" hidden>
+        <input id="fontSearch" type="text" placeholder="Search your fonts…" autocomplete="off" spellcheck="false" aria-label="Search your fonts">
+        <p id="fontStatus" class="hint" role="status"></p>
+        <select id="fontList" size="2" aria-label="Fonts on this computer"></select>
+      </div>
     </section>
 
     <!-- The overlay works without this; connecting makes it follow every device. -->
     <section id="setup" class="panel" aria-label="Connect your Spotify account" hidden>
       <p id="setupWhy" class="hint">Follows your phone, web player and podcasts too. Needs a free Client ID from Spotify, once.</p>
-      <label for="clientIdInput">Spotify Client ID</label>
+      <label for="clientIdInput">Spotify Client ID (not the secret)</label>
       <input id="clientIdInput" type="text" placeholder="32 letters and numbers…" autocomplete="off" spellcheck="false" aria-describedby="setupError">
       <p id="setupError" class="error" role="alert"></p>
       <button id="saveClientIdBtn" class="main-btn">Save and Connect</button>

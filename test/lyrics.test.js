@@ -73,3 +73,23 @@ test('an outage is reported as incomplete, not as a song without lyrics', async 
     assert.deepStrictEqual(r, { result: null, complete: false });
   });
 });
+
+test('pickBest does not take a similarly named artist for the right one', function () {
+  const timed = { syncedLyrics: 'x' };
+  const by = function (artistName, duration, more) {
+    return Object.assign({ trackName: 'Run', artistName: artistName, duration: duration }, more);
+  };
+  const pick = function (artist, records) {
+    return (pickBest(records, { artists: [artist], track: 'Run', durationS: 200 }) || {}).artistName;
+  };
+  assert.equal(pick('Future', [by('Future Islands', 200, timed), by('Future', 200)]), 'Future');
+  assert.equal(pick('Future', [by('Future Islands', 260, timed)]), undefined);
+  assert.equal(pick('Low', [by('Marlowe', 200, timed)]), undefined);
+  // Still the same artist, however they are credited.
+  for (const name of ['Future feat. Drake', 'Drake & Future', 'Drake, Future', 'The Future', 'FUTURE']) {
+    assert.equal(pick('Future', [by('Future', 200), by(name, 201, timed)]), name);
+  }
+  assert.equal(pick('Tyler, The Creator', [by('Tyler, The Creator ft. X', 230, timed)]), 'Tyler, The Creator ft. X');
+  assert.equal(pick('AC/DC', [by('ACDC', 230)]), 'ACDC');
+  assert.equal(pick('米津玄師', [by('米津玄師', 230)]), '米津玄師');
+});

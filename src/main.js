@@ -1,5 +1,6 @@
 // Electron main process: starts the local Express server in-process, then opens the overlay.
-const { app, BrowserWindow, ipcMain, shell, screen, globalShortcut } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, screen, session, globalShortcut } = require('electron');
+const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 
@@ -12,9 +13,10 @@ const WINDOW_DEFAULTS = { width: 280, height: 420 };
 
 // Sizes per view; styles.css uses the same numbers. In the compact layout the
 // bar sits at the bottom and everything else opens upwards from it.
-const HEIGHTS = { full: WINDOW_DEFAULTS.height, compact: 200, bar: 70 };
-// The compact width can be dragged by its sides, within these limits.
+const HEIGHTS = { full: WINDOW_DEFAULTS.height, compact: 200, player: 126, bar: 70 };
+// The compact window can be dragged by its sides and top, within these limits.
 const COMPACT_WIDTH = { min: 340, initial: 420, max: 900 };
+const COMPACT_HEIGHT = { min: 130, initial: HEIGHTS.compact, max: 600 };
 
 let mainWindow = null;
 let httpServer = null;
@@ -29,15 +31,24 @@ function windowStateFile() {
 // What is remembered is where the bar is, not the window: the window changes size
 // around the bar, so its own corner moves.
 let bar = null; // { x, y }, or null until it is next needed
+let wanted = null; // where it was before its screen went away, to go back to
 let layout = { view: 'full', compact: false };
 let compactWidth = COMPACT_WIDTH.initial;
+let compactHeight = COMPACT_HEIGHT.initial;
 
 function windowWidth() {
   return layout.compact ? compactWidth : WINDOW_DEFAULTS.width;
 }
 
-function limitWidth(width) {
-  return Math.round(Math.max(COMPACT_WIDTH.min, Math.min(width, COMPACT_WIDTH.max)));
+function windowHeight() {
+  if (layout.view !== 'compact') return HEIGHTS[layout.view];
+  // A height chosen on a big screen may not fit the one it is on now.
+  const at = bar || (mainWindow ? mainWindow.getBounds() : { x: 0, y: 0 });
+  return Math.min(compactHeight, screen.getDisplayNearestPoint({ x: at.x, y: at.y }).bounds.height);
+}
+
+function within(limits, size) {
+  return Math.round(Math.max(limits.min, Math.min(size, limits.max)));
 }
 
 function loadWindowPosition() {
@@ -63,7 +74,8 @@ function loadWindowPosition() {
   });
 
   layout.compact = Boolean(saved.compact);
-  if (Number.isFinite(saved.width)) compactWidth = limitWidth(saved.width);
+  if (Number.isFinite(saved.width)) compactWidth = within(COMPACT_WIDTH, saved.width);
+  if (Number.isFinite(saved.height)) compactHeight = within(COMPACT_HEIGHT, saved.height);
   if (onScreen) bar = { x: saved.x, y: saved.y };
 }
 
@@ -74,7 +86,7 @@ function saveWindowPosition() {
     fs.mkdirSync(path.dirname(windowStateFile()), { recursive: true });
     fs.writeFileSync(
       windowStateFile(),
-      JSON.stringify({ x: at.x, y: at.y, compact: layout.compact, width: compactWidth }),
+      JSON.stringify({ x: at.x, y: at.y, compact: layout.compact, width: compactWidth, height: compactHeight }),
       'utf8'
     );
   } catch (e) {
@@ -87,13 +99,13 @@ function saveWindowPosition() {
 function barPosition() {
   if (bar) return bar;
   const b = mainWindow.getBounds();
-  bar = { x: b.x, y: layout.compact ? b.y + HEIGHTS[layout.view] - HEIGHTS.bar : b.y };
+  bar = { x: b.x, y: layout.compact ? b.y + windowHeight() - HEIGHTS.bar : b.y };
   return bar;
 }
 
 function boundsFor(at) {
   const width = windowWidth();
-  const height = HEIGHTS[layout.view];
+  const height = windowHeight();
   const box = {
     x: at.x,
     y: layout.compact ? at.y + HEIGHTS.bar - height : at.y,
@@ -117,6 +129,7 @@ function setLayout(view, compact) {
   if (compact !== layout.compact) {
     // Switching flips the bar to the other end. Keep the window where it is.
     bar = null;
+    wanted = null;
     layout.compact = compact;
   }
   const at = barPosition();
@@ -124,7 +137,35 @@ function setLayout(view, compact) {
   mainWindow.setBounds(boundsFor(at));
 }
 
+// Keeps the whole bar on the given screen, so it can always be found again.
+function fitBar(at, d) {
+  return {
+    x: Math.max(d.x, Math.min(at.x, d.x + d.width - windowWidth())),
+    y: Math.max(d.y, Math.min(at.y, d.y + d.height - HEIGHTS.bar))
+  };
+}
+
+// A screen was unplugged, fell asleep, came back or changed size.
+let screenTimer = null;
+function screensChanged() {
+  clearTimeout(screenTimer);
+  screenTimer = setTimeout(function () { // once Windows is done moving windows itself
+    if (!mainWindow || mainWindow.isDestroyed() || dragTimer) return;
+    wanted = wanted || barPosition();
+    bar = fitBar(wanted, screen.getDisplayNearestPoint(wanted).bounds);
+    mainWindow.setBounds(boundsFor(bar));
+  }, 400);
+}
+
 // ---------- windows ----------
+
+// Every request from the overlay's own window carries the server's key.
+function sendKey(port, key) {
+  const filter = { urls: ['http://127.0.0.1:' + port + '/*'] };
+  session.defaultSession.webRequest.onBeforeSendHeaders(filter, function (details, callback) {
+    callback({ requestHeaders: Object.assign({}, details.requestHeaders, { 'X-Overlay-Key': key }) });
+  });
+}
 
 function createWindow(port) {
   loadWindowPosition();
@@ -192,15 +233,14 @@ function stayPinned() {
 function showErrorWindow(message) {
   mainWindow = new BrowserWindow(
     Object.assign({}, WINDOW_DEFAULTS, {
-      frame: false,
-      transparent: true,
+      autoHideMenuBar: true, // the frame stays, for its close button
       alwaysOnTop: true
     })
   );
 
   const html =
-    '<html><body style="margin:0;font:13px system-ui;background:rgba(20,20,20,.94);' +
-    'color:#eee;padding:18px;-webkit-app-region:drag">' +
+    '<html><body style="margin:0;font:13px system-ui;background:#141414;' +
+    'color:#eee;padding:18px">' +
     '<h3 style="margin:0 0 10px;color:#ff6b6b">Could not start</h3>' +
     '<p style="line-height:1.5;white-space:pre-wrap">' +
     String(message).replace(/[<>&]/g, '') +
@@ -218,6 +258,7 @@ function showErrorWindow(message) {
 // they swallow clicks and hover, and can maximise the window at a screen edge.
 const SNAP = 14;
 let dragTimer = null;
+let resizing = false;
 
 function snap(value, size, start, length) {
   if (Math.abs(value - start) < SNAP) return start;
@@ -231,7 +272,7 @@ function startDrag() {
   const from = screen.getCursorScreenPoint();
   const b = mainWindow.getBounds();
   const width = windowWidth();
-  const height = HEIGHTS[layout.view];
+  const height = windowHeight();
 
   dragTimer = setInterval(function () {
     const p = screen.getCursorScreenPoint();
@@ -244,26 +285,37 @@ function startDrag() {
   }, 10);
 }
 
-// Follows the cursor with one side of the compact window; the other stays put.
-function startResize(side) {
+// Follows the cursor with the held edge or corner of the compact window; the
+// opposite one stays put. The player is at the bottom, so there is no bottom edge.
+const EDGES = ['left', 'right', 'top', 'top-left', 'top-right'];
+
+function startResize(edge) {
   if (!mainWindow || mainWindow.isDestroyed() || !layout.compact) return;
   endDrag();
   const from = screen.getCursorScreenPoint();
   const b = mainWindow.getBounds();
-  const height = HEIGHTS[layout.view];
   const startWidth = compactWidth;
+  const startHeight = windowHeight();
   const right = b.x + startWidth;
+  const bottom = b.y + startHeight;
+  const area = screen.getDisplayMatching(b).workArea; // whichever screen the cursor wanders onto
+  const sideways = edge !== 'top';
+  const upwards = edge.startsWith('top') && layout.view === 'compact';
+  resizing = true;
 
   dragTimer = setInterval(function () {
     const p = screen.getCursorScreenPoint();
-    const area = screen.getDisplayNearestPoint(p).workArea;
-    const moved = side === 'left' ? from.x - p.x : p.x - from.x;
-    const width = Math.min(limitWidth(startWidth + moved), area.width);
-    if (width === compactWidth) return;
+    const fromLeft = edge.endsWith('left');
+    const moved = fromLeft ? from.x - p.x : p.x - from.x;
+    const width = sideways ? Math.min(within(COMPACT_WIDTH, startWidth + moved), area.width) : startWidth;
+    const room = Math.max(COMPACT_HEIGHT.min, bottom - area.y);
+    const height = upwards ? Math.min(within(COMPACT_HEIGHT, startHeight + from.y - p.y), room) : startHeight;
+    if (width === compactWidth && height === windowHeight()) return;
     compactWidth = width;
-    const x = side === 'left' ? right - width : b.x;
-    bar = { x: x, y: b.y + height - HEIGHTS.bar };
-    mainWindow.setBounds({ x: x, y: b.y, width: width, height: height });
+    if (upwards) compactHeight = height;
+    const x = fromLeft ? right - width : b.x;
+    bar = { x: x, y: bottom - HEIGHTS.bar };
+    mainWindow.setBounds({ x: x, y: bottom - height, width: width, height: height });
   }, 10);
 }
 
@@ -275,13 +327,12 @@ function endDrag() {
 
   barPosition(); // a press that never moved leaves nothing to follow
 
-  // Wherever it was let go, keep the whole bar on a screen so it can be found again.
-  const width = windowWidth();
-  const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
-  bar = {
-    x: Math.max(d.x, Math.min(bar.x, d.x + d.width - width)),
-    y: Math.max(d.y, Math.min(bar.y, d.y + d.height - HEIGHTS.bar))
-  };
+  const d = (resizing
+    ? screen.getDisplayMatching(mainWindow.getBounds())
+    : screen.getDisplayNearestPoint(screen.getCursorScreenPoint())).bounds;
+  resizing = false;
+  bar = fitBar(bar, d);
+  wanted = null;
   mainWindow.setBounds(boundsFor(bar));
   saveWindowPosition();
 }
@@ -324,18 +375,37 @@ function setClickThrough(enabled) {
 
 // ---------- lifecycle ----------
 
+// A second copy would sit exactly on top of the first and look like one that will not
+// close, so opening the app again brings up the one that is running.
+const isFirst = app.requestSingleInstanceLock();
+if (!isFirst) {
+  console.log('The overlay is already open.');
+  app.quit();
+}
+function showAgain() {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show();
+}
+app.on('second-instance', showAgain);
+app.on('activate', showAgain); // how macOS says that the app was opened again
+
 app.whenReady().then(async function () {
+  if (!isFirst) return;
   if (IS_MAC) app.dock.hide(); // the installed app never shows one; this is for npm start
 
+  let port;
   try {
+    const key = crypto.randomBytes(24).toString('hex');
     const result = await require('./server.js').start({
       userDataDir: app.getPath('userData'),
       openExternal: function (url) {
         shell.openExternal(url);
-      }
+      },
+      key: key
     });
     httpServer = result.server;
-    createWindow(result.port);
+    port = result.port;
+    sendKey(port, key);
+    createWindow(port);
   } catch (e) {
     console.error('Server failed to start:', e);
     showErrorWindow(e.message);
@@ -352,8 +422,8 @@ app.whenReady().then(async function () {
     else endDrag();
   });
 
-  ipcMain.on('resize', function (_event, side) {
-    startResize(side === 'left' ? 'left' : 'right');
+  ipcMain.on('resize', function (_event, edge) {
+    if (EDGES.includes(edge)) startResize(edge);
   });
 
   ipcMain.on('set-layout', function (_event, view, compact) {
@@ -362,6 +432,10 @@ app.whenReady().then(async function () {
 
   ipcMain.handle('open-dashboard', function () {
     shell.openExternal('https://developer.spotify.com/dashboard');
+  });
+
+  ipcMain.handle('open-update', function () {
+    shell.openExternal('https://github.com/AHSharan/Spotify-lyrics-overlay/releases/latest');
   });
 
   ipcMain.handle('open-song', function (_event, song) {
@@ -380,6 +454,10 @@ app.whenReady().then(async function () {
   globalShortcut.register('CommandOrControl+Shift+L', function () {
     setClickThrough(!clickThrough);
   });
+
+  screen.on('display-removed', screensChanged);
+  screen.on('display-added', screensChanged);
+  screen.on('display-metrics-changed', screensChanged);
 });
 
 app.on('window-all-closed', function () {
