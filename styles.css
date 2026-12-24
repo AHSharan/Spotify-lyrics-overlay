@@ -532,8 +532,10 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .notice span { flex: 1; }
 .overlay[data-layout="compact"] .notice { bottom: 78px; }
 /* The bar has no room beside the song, so a notice covers it, but never the lock. */
-.overlay[data-view="bar"] .notice { inset: 6px; padding: 4px 10px; font-size: 11px; line-height: 1.25; }
-.overlay[data-view="bar"]:has(#unlockBtn:not([hidden])) .notice { right: 80px; }
+.overlay:is([data-view="bar"], [data-view="player"]) .notice { padding: 4px 10px; font-size: 11px; line-height: 1.25; }
+.overlay[data-view="bar"] .notice { inset: 6px; }
+.overlay[data-view="bar"]:has(.notice:not([hidden])) .timeline { visibility: hidden; }
+.overlay[data-view="bar"]:has(#unlockBtn:not([hidden])) .notice { right: 70px; }
 
 /* ---- settings and first run ---- */
 

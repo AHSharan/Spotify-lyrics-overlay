@@ -387,6 +387,7 @@
     if (!SETTINGS[e.target.name]) return;
     overlayEl.dataset[e.target.name] = e.target.value;
     saveSettings();
+    if (e.target.name === 'align') hideNotice(); // it may have been meant for over the lyrics
     if (e.target.name === 'layout' || e.target.name === 'align') applyLayout();
     paintStatus();
     recentre(); // font, text size and layout move every line
