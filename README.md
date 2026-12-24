@@ -22,7 +22,7 @@ Free and open source. No account needed, no ads, no tracking. The Mac version is
 
 | Album colours | Glass | Your own font and colour |
 | --- | --- | --- |
-| ![The full window in purple, from a purple album cover](docs/full.png) | ![The compact card as clear glass, with code showing through](docs/glass.png) | ![A green window with handwritten lyrics](docs/own.png) |
+| ![The full window in purple, from a purple album cover](docs/full.png) | ![The compact card with a solid player, and the lyrics on clear glass above it](docs/glass.png) | ![A green window with handwritten lyrics](docs/own.png) |
 
 ## Install
 
@@ -43,7 +43,8 @@ If Windows warns about an unknown publisher, choose **More info → Run anyway**
 
 1. Download the `.dmg` from the
    [latest release](https://github.com/AHSharan/Spotify-lyrics-overlay/releases/latest),
-   open it and drag the app into **Applications**. It is made for Apple silicon and Intel.
+   open it and drag the app into **Applications**. It needs macOS 13 or
+   newer, on Apple silicon or Intel.
 2. Open the app. macOS blocks it the first time. Go to **System Settings → Privacy &
    Security**, scroll down and choose **Open Anyway**.
 3. Play a song in the Spotify desktop app, and choose **Allow** when macOS asks whether
@@ -69,6 +70,9 @@ Spotify limits an app like this to a handful of users, so everyone needs their o
 Client ID. Since 2026 Spotify
 [asks for a Premium account](https://developer.spotify.com/blog/2026-02-06-update-on-developer-access-and-platform-security)
 to create one.
+
+Spotify's [developer rules](https://developer.spotify.com/policy) do not allow combining
+its data with song lyrics, so connecting is your own choice. The overlay works without it.
 
 1. In the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard),
    choose **Create app**. Any name and description will do.
@@ -102,7 +106,7 @@ Point at the overlay to see its buttons. The sliders button opens the settings:
 | --- | --- |
 | Layout | **Full**, or **Compact**: a card with the lyrics above the player |
 | Theme | **Album** (the colours of the cover), **Dark**, **Light**, or a **Color** you pick |
-| Background | **Solid**, **Sheer** or **Ghost**, which looks like clear glass in Compact |
+| Background | **Solid**, **Sheer** or **Ghost**, which puts the lyrics on clear glass beside a solid player |
 | Font | **Sans**, **Serif**, **Mono**, **Hand**, or **Other**: any font on your computer |
 | Text size | **S**, **M** or **L** |
 | Lyrics | **Left**, **Center**, or **Hide** to keep only the player |

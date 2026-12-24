@@ -195,12 +195,17 @@
 
   function edgeAt(e) {
     if (overlayEl.dataset.layout !== 'compact') return '';
-    const fromRight = window.innerWidth - 1 - e.clientX;
     // The bar and the settings have a set height.
-    const fromTop = overlayEl.dataset.view === 'compact' ? e.clientY : Infinity;
-    if (fromTop < CORNER && e.clientX < CORNER) return 'top-left';
+    const compact = overlayEl.dataset.view === 'compact';
+    const fromTop = compact ? e.clientY : Infinity;
+    // Ghost's glass is narrower than the bar, so its sides are further in. The clear
+    // strip beside it belongs to the edge, as it does around any window.
+    const inset = compact && e.clientY < lyricsEl.offsetHeight ? lyricsEl.offsetLeft : 0;
+    const fromLeft = e.clientX - inset;
+    const fromRight = window.innerWidth - 1 - inset - e.clientX;
+    if (fromTop < CORNER && fromLeft < CORNER) return 'top-left';
     if (fromTop < CORNER && fromRight < CORNER) return 'top-right';
-    if (e.clientX < EDGE) return 'left';
+    if (fromLeft < EDGE) return 'left';
     if (fromRight < EDGE) return 'right';
     return fromTop < EDGE ? 'top' : '';
   }
@@ -685,6 +690,10 @@
   window.addEventListener('resize', wakeWave);
   window.addEventListener('resize', function () {
     if (overlayEl.dataset.view === 'compact') recentre(); // room for more lines, or fewer
+  });
+  // The middle of the lyrics is only known once the panel has finished growing.
+  overlayEl.addEventListener('transitionend', function (e) {
+    if (e.target === overlayEl && e.propertyName === 'height') recentre();
   });
   ['pointerenter', 'pointerleave', 'focus', 'blur'].forEach(function (name) {
     seekBar.addEventListener(name, wakeWave);
