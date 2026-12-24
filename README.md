@@ -84,7 +84,7 @@ Point at the overlay to see its buttons. The sliders button opens the settings:
 | --- | --- |
 | Layout | **Full**, or **Compact**: a card with the lyrics above the player |
 | Theme | **Album** (the colours of the cover), **Dark**, **Light**, or a **Color** you pick |
-| Background | **Solid**, **Sheer** or **Ghost**, which looks like clear glass in Compact |
+| Background | **Solid**, **Sheer** or **Ghost**, which puts the lyrics on clear glass beside a solid player |
 | Font | **Sans**, **Serif**, **Mono**, **Hand**, or **Other**: any font on your computer |
 | Text size | **S**, **M** or **L** |
 | Lyrics | **Left**, **Center**, or **Hide** to keep only the player |
