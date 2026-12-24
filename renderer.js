@@ -544,7 +544,7 @@
   // when it pauses, and swells under the pointer. Every value follows its target
   // on a spring, which is what makes a drag or a jump feel fluid.
   const wave = { at: spring(0, 420, 36), swell: spring(0, 480, 26), height: spring(0, 240, 20), phase: 0 };
-  const WAVE_LENGTH = 32;
+  const WAVE_LENGTH = 24;
   let waveFrame = null;
   let waveTime = 0;
   let waveInk = null;
@@ -590,14 +590,14 @@
     wave.at.target = (position / songDuration) * width;
     wave.swell.target = touched ? 1 : 0;
     const calm = reducedMotion.matches;
-    wave.height.target = calm ? 0 : dragging ? 1.6 : isPlaying ? (touched ? 1.3 : 0.9) : 0;
+    wave.height.target = calm ? 0 : dragging ? 3.4 : isPlaying ? (touched ? 2.8 : 2) : 0;
     settle(wave.at, dt);
     settle(wave.swell, dt);
     settle(wave.height, dt);
     if (calm) wave.at.value = wave.at.target;
     // A quick drag throws the wave higher, and it settles as the hand slows.
-    const throwUp = calm ? 0 : Math.min(0.8, Math.abs(wave.at.speed) / 600);
-    wave.phase += dt * (isPlaying ? 9 : 0) + (wave.at.speed * dt) / 6;
+    const throwUp = calm ? 0 : Math.min(3, Math.abs(wave.at.speed) / 260);
+    wave.phase += dt * (isPlaying ? 16 : 0) + (wave.at.speed * dt) / 6;
 
     const scale = window.devicePixelRatio || 1;
     if (waveEl.width !== Math.round(width * scale) || waveEl.height !== Math.round(height * scale)) {
@@ -620,7 +620,8 @@
     const thick = 3 + swell * 1.6;
     const inset = thick / 2;
     const head = Math.max(inset + 1, Math.min(width - inset - 1, wave.at.value));
-    const amplitude = Math.max(0, wave.height.value) + throwUp;
+    // The canvas is lower in compact, so the highest throws stop at its edge.
+    const amplitude = Math.min(middle - inset - 0.5, Math.max(0, wave.height.value) + throwUp);
 
     if (head + 7 < width - inset) {
       ctx.strokeStyle = waveInk.rest;

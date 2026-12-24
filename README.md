@@ -70,7 +70,7 @@ then tries the Spotify app on this PC instead.
 | --- | --- |
 | Layout | **Full**, or **Compact**: the last, current and next line above the player |
 | Theme | **Album** (coloured by the current cover), **Dark**, **Light**, **Color** (any colour you pick with the slider) |
-| Background | **Solid**, **Sheer**, **Ghost** — only the panel fades, never the text |
+| Background | **Solid**, **Sheer**, **Ghost** — only the panel fades, never the text. In Compact, **Ghost** looks like clear glass |
 | Font | **Sans**, **Serif**, **Mono**, **Hand**, or **Other**: any font installed on your computer. For the lyrics only |
 | Text size | **S**, **M**, **L** |
 | Position | **Left**, **Center** |
