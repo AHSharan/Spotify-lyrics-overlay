@@ -43,6 +43,7 @@
   let lastPollTime = 0; // Date.now() when that poll landed
   let isPlaying = false;
   let songDuration = 0;
+  let lyricsDuration = 0; // the length the lyrics were looked up with
   let manualSyncOffset = 0;
 
   let autoScrollEnabled = true;
@@ -68,8 +69,10 @@
       hasClientId = cfg.hasClientId;
       needsLogin = cfg.needsLogin;
       loggedIn = cfg.loggedIn;
-      if (needsLogin) setupEl.hidden = hasClientId;
-      byId('skipSetupBtn').hidden = byId('setupWhy').hidden = needsLogin;
+      if (needsLogin && !hasClientId) setupEl.hidden = false;
+      byId('setupWhy').hidden = needsLogin;
+      byId('skipSetupBtn').hidden = needsLogin && !hasClientId;
+      byId('clientIdHint').hidden = loggedIn || !hasClientId;
       accountEl.textContent = loggedIn ? 'Connected' : 'Spotify';
       accountBtn.textContent = loggedIn ? 'Disconnect' : 'Connect';
       applyLayout();
@@ -118,15 +121,23 @@
 
   // ---------- controls ----------
 
-  function logIn() {
-    if (!hasClientId) {
-      setupEl.hidden = false;
-      applyLayout();
-      clientIdInput.focus();
-      return;
-    }
-    fetch(API + '/login').catch(function () {});
+  function askForClientId() {
+    setupError.textContent = '';
+    setupEl.hidden = false;
+    applyLayout();
+    clientIdInput.select();
   }
+
+  function logIn() {
+    if (!hasClientId) return askForClientId();
+    fetch(API + '/login', { method: 'POST' }).catch(function () {});
+  }
+
+  byId('clientIdHint').lastElementChild.addEventListener('click', function (e) {
+    e.preventDefault();
+    showSettings(false);
+    askForClientId();
+  });
 
   accountBtn.addEventListener('click', async function () {
     showSettings(false);
@@ -1091,6 +1102,7 @@
   // Podcasts have no lyrics to look up, so they get the slim bar straight away.
   function showEpisode(key) {
     trackKey = key; // also discards any lyrics still on their way
+    lyricsDuration = songDuration;
     lyricsState = 'missing';
     showMessage('Podcasts have no lyrics.');
     setMinimized(true);
@@ -1100,6 +1112,7 @@
     trackKey = key;
     lyricsState = 'loading';
     manualSyncOffset = 0;
+    lyricsDuration = songDuration;
     showMessage('Finding lyrics…');
 
     const request = (lyricsRequest += 1);
@@ -1209,7 +1222,9 @@
     const cover = coverUrl(item);
     if (cover || !fromWindows || Date.now() - songSeenAt > 2500) setCover(cover);
     const retry = lyricsState === 'failed' && Date.now() >= retryLyricsAt;
-    if (force || key !== trackKey || retry) {
+    // Windows can name the new song while still giving the length of the last one.
+    const corrected = songDuration && Math.abs(songDuration - lyricsDuration) > 3000;
+    if (force || key !== trackKey || retry || corrected) {
       const isEpisode = item.type === 'episode';
       setHeader(
         item.name,

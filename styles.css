@@ -582,8 +582,9 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 
 .overlay:not([data-font="other"]) .other-font-row { display: none; }
 /* The panel has room for one extra row, not two and the hint. */
-.overlay[data-font="other"] #settings > .hint:not(#updateHint) { display: none; }
+.overlay[data-font="other"] #settings > .hint:not(#updateHint, #clientIdHint) { display: none; }
 .overlay[data-font="other"][data-theme="custom"] #updateHint { display: none; }
+.overlay[data-font="other"][data-theme="custom"] #settings:has(#clientIdHint:not([hidden])) { gap: 3px; }
 #pickFontBtn { min-width: 0; }
 #pickedFont { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -638,9 +639,12 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .hint { font-size: 12px; color: var(--text-2); }
 .hint a { color: var(--accent); }
 #settings .hint { margin-top: auto; }
-#settings > .hint:has(+ #updateHint:not([hidden])) { display: none; }
+/* There is room for one: a way out of trouble first, then news, then the tip. */
+#settings > .hint:has(~ .hint:not([hidden])):not(#clientIdHint),
+#clientIdHint:not([hidden]) ~ .hint { display: none; }
 
 #setup > label { margin-bottom: -5px; }
+#setup > .text-btn { flex: none; }
 
 #setup input,
 #fontSearch {

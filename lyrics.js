@@ -50,28 +50,51 @@ function normalise(s) {
     .replace(/[^\p{L}\p{N}]+/gu, '');
 }
 
+// "Tyler, The Creator feat. Someone" -> "|tyler|creator|someone|"
+function credits(artist) {
+  return '|' + (artist || '')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/\p{M}+/gu, '')
+    .split(/[,;&+/|()[\]]|\s(?:feat|ft|featuring|with|and|x|vs)\b\.?\s/)
+    .map(function (name) { return name.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/^the /, ''); })
+    .filter(Boolean)
+    .join('|') + '|';
+}
+
+// 2: credited by that name, alone or among others. 1: the name is part of a longer one,
+// which may be somebody else ("Future" and "Future Islands"). 0: no.
+function artistMatch(name, wanted) {
+  if (!normalise(name) || !normalise(wanted)) return 0;
+  if (normalise(name) === normalise(wanted)) return 2;
+  const a = credits(name);
+  const b = credits(wanted);
+  if (a === '||' || b === '||') return 0;
+  if (a.includes(b)) return 2;
+  const words = [a, b].map(function (s) { return ' ' + s.replace(/\|/g, ' ').trim().replace(/\s+/g, ' ') + ' '; });
+  return words[0].includes(words[1]) || words[1].includes(words[0]) ? 1 : 0;
+}
+
 function closeEnough(record, durationS) {
   return !durationS || !record.duration || Math.abs(record.duration - durationS) <= MAX_DURATION_DRIFT_S;
 }
 
-// Best hit from an LRCLIB search: right song first, then timed, then closest length.
+// Best hit from an LRCLIB search: right artist first, then timed, then closest length.
 function pickBest(records, query) {
   const wantTitle = normalise(cleanTitle(query.track));
-  const wantArtist = normalise(query.artists[0]);
 
   const matches = (records || []).filter(function (r) {
-    const artist = normalise(r.artistName);
-    return (
-      normalise(cleanTitle(r.trackName || '')) === wantTitle &&
-      artist && wantArtist &&
-      (artist.includes(wantArtist) || wantArtist.includes(artist))
-    );
+    if (normalise(cleanTitle(r.trackName || '')) !== wantTitle) return false;
+    const match = artistMatch(r.artistName, query.artists[0]);
+    // A doubtful name needs the length to agree.
+    return match === 2 || (match === 1 && r.duration && query.durationS && closeEnough(r, query.durationS));
   });
 
   function score(r) {
     const usable = r.syncedLyrics && closeEnough(r, query.durationS);
     const drift = query.durationS && r.duration ? Math.abs(r.duration - query.durationS) : 0;
-    return (usable ? 0 : 100000) + drift;
+    const sure = artistMatch(r.artistName, query.artists[0]) === 2;
+    return (sure ? 0 : 1000000) + (usable ? 0 : 100000) + drift;
   }
   return matches.sort(function (a, b) { return score(a) - score(b); })[0] || null;
 }

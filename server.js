@@ -1,6 +1,6 @@
 // Express server: playback and lyrics endpoints. A connected Spotify account (PKCE
 // OAuth) comes first, as it follows every device; Windows is the backup without one.
-// Exports start({ userDataDir, openExternal }) — does NOT listen at import time.
+// Exports start({ userDataDir, openExternal, key }) — does NOT listen at import time.
 require('dotenv').config(); // developer convenience only; absent in a packaged app
 const express = require('express');
 const crypto = require('crypto');
@@ -21,12 +21,15 @@ const SCOPES = 'user-read-playback-state user-read-currently-playing ' + CONTROL
 let paths = null; // { config, tokens, lyricsCache }
 let activePort = null;
 let openExternal = null;
+let key = null; // sent with every request from the overlay, so nothing else can give orders
 
 // in-memory session state
 let access_token = null;
 let token_expires_at = 0;
 let granted_scopes = null; // null until Spotify says; logins from 1.1.0 lack CONTROL_SCOPE
-let pkce_verifier = null;
+let pending_login = null; // { verifier, state } while the browser is open
+let refreshing = null;
+let spotify_retry_at = 0; // Spotify asked for a pause, or is not well
 
 // ---------- persistence (userData, never the repo folder) ----------
 
@@ -52,6 +55,8 @@ function getClientId() {
 
 function setClientId(clientId) {
   const cfg = readJson(paths.config, {});
+  // A sign-in only works with the Client ID it was made with.
+  if (cfg.clientId !== clientId) clearTokens();
   cfg.clientId = clientId;
   writeJson(paths.config, cfg);
 }
@@ -69,6 +74,8 @@ function clearTokens() {
   access_token = null;
   token_expires_at = 0;
   granted_scopes = null;
+  pending_login = null;
+  spotify_retry_at = 0;
   try {
     fs.rmSync(paths.tokens, { force: true });
   } catch (e) {
@@ -103,9 +110,15 @@ function applyTokenResponse(j) {
   if (j.refresh_token) setRefreshToken(j.refresh_token); // Spotify rotates these under PKCE
 }
 
-async function refreshIfNeeded() {
-  if (access_token && Date.now() < token_expires_at) return;
+// Spotify can replace the refresh token each time, which makes the old one useless.
+// Two refreshes at once would then sign the user out, so everyone shares one.
+function refreshIfNeeded() {
+  if (access_token && Date.now() < token_expires_at) return Promise.resolve();
+  if (!refreshing) refreshing = refresh().finally(function () { refreshing = null; });
+  return refreshing;
+}
 
+async function refresh() {
   const refresh_token = getRefreshToken();
   const clientId = getClientId();
   if (!refresh_token || !clientId) return;
@@ -120,9 +133,12 @@ async function refreshIfNeeded() {
     const r = await fetch('https://accounts.spotify.com/api/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: body
+      body: body,
+      signal: AbortSignal.timeout(8000)
     });
     const j = await r.json();
+    // Disconnected, or signed in anew, while this was on its way.
+    if (getRefreshToken() !== refresh_token) return;
     if (j.access_token) {
       applyTokenResponse(j);
     } else if (j.error === 'invalid_grant') {
@@ -132,6 +148,14 @@ async function refreshIfNeeded() {
   } catch (e) {
     console.error('token refresh failed:', e.message);
   }
+}
+
+// Remembers how long to leave Spotify alone after it refused or failed.
+function pauseSpotify(response) {
+  const asked = response && Number(response.headers.get('retry-after'));
+  const status = response ? response.status : 0;
+  const seconds = status === 429 ? asked || 30 : status === 403 ? 60 : 5;
+  spotify_retry_at = Date.now() + seconds * 1000;
 }
 
 // ---------- lyrics ----------
@@ -179,6 +203,15 @@ function escapeHtml(value) {
 
 function buildApp() {
   const app = express();
+
+  // Any website can send requests to this address, and a trick with DNS even lets one
+  // read the answers. Only the overlay has the key; the browser needs just /callback.
+  app.use(function (req, res, next) {
+    const open = req.path === '/callback' || req.path.startsWith('/api/cover/');
+    if (req.headers.host !== '127.0.0.1:' + activePort) return res.status(403).end();
+    if (!open && req.headers['x-overlay-key'] !== key) return res.status(403).end();
+    next();
+  });
   app.use(express.json());
 
   // First-run state for the renderer.
@@ -204,48 +237,53 @@ function buildApp() {
     res.json({ ok: true });
   });
 
-  app.get('/auth', function (req, res) {
+  app.post('/login', function (req, res) {
     const clientId = getClientId();
-    if (!clientId) return res.status(400).send('<h3>No Client ID configured yet.</h3>');
+    if (!clientId) return res.status(400).json({ error: 'No Client ID configured' });
 
-    pkce_verifier = makeVerifier();
+    pending_login = { verifier: makeVerifier(), state: makeVerifier() };
     const params = new URLSearchParams({
       response_type: 'code',
       client_id: clientId,
       scope: SCOPES,
       redirect_uri: redirectUri(),
       code_challenge_method: 'S256',
-      code_challenge: challengeFor(pkce_verifier)
+      code_challenge: challengeFor(pending_login.verifier),
+      state: pending_login.state
     });
-    res.redirect('https://accounts.spotify.com/authorize?' + params.toString());
+    openExternal('https://accounts.spotify.com/authorize?' + params.toString());
+    res.json({ ok: true });
   });
 
   app.get('/callback', async function (req, res) {
     const code = req.query.code;
     const error = req.query.error;
 
+    const login = pending_login;
+
+    if (!login || req.query.state !== login.state) {
+      return res.send('<h3>No login in progress — click Connect in the overlay again.</h3>');
+    }
+    pending_login = null;
     if (error) return res.send('<h3>Spotify returned an error: ' + escapeHtml(error) + '</h3>');
     if (!code) return res.send('<h3>No code in callback</h3>');
-    if (!pkce_verifier) {
-      return res.send('<h3>No login in progress — click Login in the overlay again.</h3>');
-    }
 
     const body = new URLSearchParams({
       grant_type: 'authorization_code',
       code: code,
       redirect_uri: redirectUri(),
       client_id: getClientId(),
-      code_verifier: pkce_verifier
+      code_verifier: login.verifier
     });
 
     try {
       const r = await fetch('https://accounts.spotify.com/api/token', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: body
+        body: body,
+        signal: AbortSignal.timeout(8000)
       });
       const j = await r.json();
-      pkce_verifier = null;
 
       if (j.error) {
         return res.send(
@@ -257,17 +295,12 @@ function buildApp() {
       }
 
       applyTokenResponse(j);
+      spotify_retry_at = 0;
       res.send('<html><body><h3>Logged in — you can close this tab.</h3></body></html>');
     } catch (e) {
       console.error(e);
       res.send('<h3>Auth exchange failed</h3>');
     }
-  });
-
-  app.get('/login', function (req, res) {
-    if (!getClientId()) return res.status(400).json({ error: 'No Client ID configured' });
-    openExternal('http://127.0.0.1:' + activePort + '/auth');
-    res.json({ ok: true });
   });
 
   // The newer version, or null.
@@ -305,8 +338,14 @@ function buildApp() {
       await media.start();
       if (!getClientId()) return answerLocally(res, 428, 'No Client ID configured');
 
+      if (Date.now() < spotify_retry_at) return answerLocally(res, 502, 'Waiting for Spotify');
+
       await refreshIfNeeded();
-      if (!access_token) return answerLocally(res, 401, 'Not authorized');
+      if (!access_token) {
+        if (!getRefreshToken()) return answerLocally(res, 401, 'Not authorized');
+        pauseSpotify(null); // still signed in, so it was Spotify that could not be reached
+        return answerLocally(res, 502, 'Spotify could not be reached');
+      }
 
       const r = await fetch(CURRENTLY_PLAYING, {
         headers: { Authorization: 'Bearer ' + access_token },
@@ -317,13 +356,17 @@ function buildApp() {
         access_token = null;
         return answerLocally(res, 401, 'Token rejected');
       }
-      if (!r.ok) return answerLocally(res, 502, 'Spotify returned ' + r.status);
+      if (!r.ok) {
+        pauseSpotify(r);
+        return answerLocally(res, 502, 'Spotify returned ' + r.status);
+      }
 
       usingWindows = false;
       if (r.status === 204) return res.status(204).end(); // real 204: nothing playing
       res.json(await r.json());
     } catch (e) {
       console.error('current error', e.message);
+      pauseSpotify(null);
       answerLocally(res, 502, 'Spotify could not be reached');
     }
   });
@@ -445,25 +488,26 @@ async function start(options) {
     lyricsCache: path.join(options.userDataDir, 'lyrics_cache')
   };
   openExternal = options.openExternal;
+  key = options.key;
   media.start();
 
   const app = buildApp();
   let lastError = null;
 
-  for (const port of PORT_CANDIDATES) {
+  for (const port of options.ports || PORT_CANDIDATES) {
     try {
       const server = await listenOn(app, port);
-      activePort = port;
-      console.log('Server listening on http://127.0.0.1:' + port);
+      activePort = server.address().port;
+      console.log('Server listening on http://127.0.0.1:' + activePort);
 
       if (port !== PORT_CANDIDATES[0]) {
         console.warn(
-          'Port ' + PORT_CANDIDATES[0] + ' was busy, so this run uses ' + port + '. ' +
-          'Add "' + redirectUri() + '" as a Redirect URI in your Spotify app dashboard, ' +
-          'or close whatever is using ' + PORT_CANDIDATES[0] + '.'
+          'Port ' + PORT_CANDIDATES[0] + ' was busy, so this run uses ' + activePort + '. ' +
+          'To connect Spotify, add "' + redirectUri() + '" as a Redirect URI in your Spotify app ' +
+          'dashboard, or close whatever is using ' + PORT_CANDIDATES[0] + '.'
         );
       }
-      return { server: server, port: port };
+      return { server: server, port: activePort };
     } catch (e) {
       lastError = e;
       if (e.code !== 'EADDRINUSE') throw e;

@@ -50,6 +50,9 @@ minutes, once:
 4. In the overlay, open settings, choose **Connect**, paste it, and approve access
    in the browser tab that opens.
 
+Pasted the wrong one? Settings have a **Change your Client ID** link until you are
+connected.
+
 ## Controls
 
 | Control | What it does |
@@ -96,7 +99,7 @@ npm ci
 npm start
 ```
 
-Node 18 or newer. `npm start` is all you need — the server runs inside the
+Node 22.12 or newer. `npm start` is all you need — the server runs inside the
 Electron process, so there is no second terminal.
 
 `npm test` runs the unit tests. To skip pasting a Client ID while developing, copy

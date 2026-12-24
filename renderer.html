@@ -130,6 +130,7 @@
         <button id="accountBtn" class="text-btn">Disconnect</button>
       </div>
       <p class="hint">Click a line to jump there. Out of step? Right‑click the line being sung.</p>
+      <p id="clientIdHint" class="hint" hidden>Connecting fails? <a href="#">Change your Client ID</a></p>
       <p id="updateHint" class="hint" hidden><span></span> <a href="#">Download it</a></p>
 
       <div id="fontPicker" hidden>
@@ -142,7 +143,7 @@
     <!-- The overlay works without this; connecting makes it follow every device. -->
     <section id="setup" class="panel" aria-label="Connect your Spotify account" hidden>
       <p id="setupWhy" class="hint">Follows your phone, web player and podcasts too. Needs a free Client ID from Spotify, once.</p>
-      <label for="clientIdInput">Spotify Client ID</label>
+      <label for="clientIdInput">Spotify Client ID (not the secret)</label>
       <input id="clientIdInput" type="text" placeholder="32 letters and numbers…" autocomplete="off" spellcheck="false" aria-describedby="setupError">
       <p id="setupError" class="error" role="alert"></p>
       <button id="saveClientIdBtn" class="main-btn">Save and Connect</button>

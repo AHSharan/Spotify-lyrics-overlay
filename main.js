@@ -1,5 +1,6 @@
 // Electron main process: starts the local Express server in-process, then opens the overlay.
-const { app, BrowserWindow, ipcMain, shell, screen, globalShortcut } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, screen, session, globalShortcut } = require('electron');
+const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 
@@ -28,6 +29,7 @@ function windowStateFile() {
 // What is remembered is where the bar is, not the window: the window changes size
 // around the bar, so its own corner moves.
 let bar = null; // { x, y }, or null until it is next needed
+let wanted = null; // where it was before its screen went away, to go back to
 let layout = { view: 'full', compact: false };
 let compactWidth = COMPACT_WIDTH.initial;
 let compactHeight = COMPACT_HEIGHT.initial;
@@ -125,6 +127,7 @@ function setLayout(view, compact) {
   if (compact !== layout.compact) {
     // Switching flips the bar to the other end. Keep the window where it is.
     bar = null;
+    wanted = null;
     layout.compact = compact;
   }
   const at = barPosition();
@@ -132,7 +135,35 @@ function setLayout(view, compact) {
   mainWindow.setBounds(boundsFor(at));
 }
 
+// Keeps the whole bar on the given screen, so it can always be found again.
+function fitBar(at, d) {
+  return {
+    x: Math.max(d.x, Math.min(at.x, d.x + d.width - windowWidth())),
+    y: Math.max(d.y, Math.min(at.y, d.y + d.height - HEIGHTS.bar))
+  };
+}
+
+// A screen was unplugged, fell asleep, came back or changed size.
+let screenTimer = null;
+function screensChanged() {
+  clearTimeout(screenTimer);
+  screenTimer = setTimeout(function () { // once Windows is done moving windows itself
+    if (!mainWindow || mainWindow.isDestroyed() || dragTimer) return;
+    wanted = wanted || barPosition();
+    bar = fitBar(wanted, screen.getDisplayNearestPoint(wanted).bounds);
+    mainWindow.setBounds(boundsFor(bar));
+  }, 400);
+}
+
 // ---------- windows ----------
+
+// Every request from the overlay's own window carries the server's key.
+function sendKey(port, key) {
+  const filter = { urls: ['http://127.0.0.1:' + port + '/*'] };
+  session.defaultSession.webRequest.onBeforeSendHeaders(filter, function (details, callback) {
+    callback({ requestHeaders: Object.assign({}, details.requestHeaders, { 'X-Overlay-Key': key }) });
+  });
+}
 
 function createWindow(port) {
   loadWindowPosition();
@@ -192,15 +223,14 @@ function stayPinned() {
 function showErrorWindow(message) {
   mainWindow = new BrowserWindow(
     Object.assign({}, WINDOW_DEFAULTS, {
-      frame: false,
-      transparent: true,
+      autoHideMenuBar: true, // the frame stays, for its close button
       alwaysOnTop: true
     })
   );
 
   const html =
-    '<html><body style="margin:0;font:13px system-ui;background:rgba(20,20,20,.94);' +
-    'color:#eee;padding:18px;-webkit-app-region:drag">' +
+    '<html><body style="margin:0;font:13px system-ui;background:#141414;' +
+    'color:#eee;padding:18px">' +
     '<h3 style="margin:0 0 10px;color:#ff6b6b">Could not start</h3>' +
     '<p style="line-height:1.5;white-space:pre-wrap">' +
     String(message).replace(/[<>&]/g, '') +
@@ -287,16 +317,12 @@ function endDrag() {
 
   barPosition(); // a press that never moved leaves nothing to follow
 
-  // Wherever it was let go, keep the whole bar on a screen so it can be found again.
-  const width = windowWidth();
   const d = (resizing
     ? screen.getDisplayMatching(mainWindow.getBounds())
     : screen.getDisplayNearestPoint(screen.getCursorScreenPoint())).bounds;
   resizing = false;
-  bar = {
-    x: Math.max(d.x, Math.min(bar.x, d.x + d.width - width)),
-    y: Math.max(d.y, Math.min(bar.y, d.y + d.height - HEIGHTS.bar))
-  };
+  bar = fitBar(bar, d);
+  wanted = null;
   mainWindow.setBounds(boundsFor(bar));
   saveWindowPosition();
 }
@@ -339,16 +365,33 @@ function setClickThrough(enabled) {
 
 // ---------- lifecycle ----------
 
+// A second copy would sit exactly on top of the first and look like one that will not
+// close, so opening the app again brings up the one that is running.
+const isFirst = app.requestSingleInstanceLock();
+if (!isFirst) {
+  console.log('The overlay is already open.');
+  app.quit();
+}
+app.on('second-instance', function () {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show();
+});
+
 app.whenReady().then(async function () {
+  if (!isFirst) return;
+  let port;
   try {
+    const key = crypto.randomBytes(24).toString('hex');
     const result = await require('./server.js').start({
       userDataDir: app.getPath('userData'),
       openExternal: function (url) {
         shell.openExternal(url);
-      }
+      },
+      key: key
     });
     httpServer = result.server;
-    createWindow(result.port);
+    port = result.port;
+    sendKey(port, key);
+    createWindow(port);
   } catch (e) {
     console.error('Server failed to start:', e);
     showErrorWindow(e.message);
@@ -393,8 +436,12 @@ app.whenReady().then(async function () {
     setClickThrough(!clickThrough);
   });
 
+  screen.on('display-removed', screensChanged);
+  screen.on('display-added', screensChanged);
+  screen.on('display-metrics-changed', screensChanged);
+
   app.on('activate', function () {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow(8888);
+    if (BrowserWindow.getAllWindows().length === 0) createWindow(port);
   });
 });
 
