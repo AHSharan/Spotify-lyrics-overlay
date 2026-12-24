@@ -845,7 +845,7 @@
   // saying it.
   function announceUpdate() {
     if (!update || lyricsState !== 'ready' || !settingsEl.hidden || !setupEl.hidden) return;
-    if (overlayEl.dataset.view === 'bar') return; // no room for it
+    if (lyricsHidden()) return; // it would cover the player
     if (clickThrough || !byId('notice').hidden || announced === update) return;
     announced = update;
     try {
@@ -1157,7 +1157,7 @@
 
   function suggestConnecting() {
     if (loggedIn || needsLogin || lyricsState !== 'ready' || !byId('notice').hidden) return;
-    if (overlayEl.dataset.view === 'bar') return; // no room for it
+    if (lyricsHidden()) return; // it would cover the player
     let past = { times: 0, at: 0 };
     try {
       past = JSON.parse(localStorage.getItem('connect-suggested')) || past;
