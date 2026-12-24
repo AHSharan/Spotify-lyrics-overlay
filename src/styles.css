@@ -144,6 +144,10 @@ body {
 /* main.js sizes the window to match each view (HEIGHTS, windowWidth). */
 .overlay[data-view="bar"] { height: 70px; }
 .overlay[data-view="player"] { height: 126px; }
+/* Dragged by its bottom edge, so it has to keep up with the pointer. */
+.overlay.reading { height: var(--full-height); max-height: 100vh; }
+.overlay.resizing { transition: none; }
+.overlay.reading.resizing { height: 100vh; }
 .overlay[data-view="bar"][data-layout="full"] .timeline { visibility: hidden; }
 
 /* Thin backgrounds lose contrast over a busy desktop, so outline the text. */
@@ -156,14 +160,19 @@ body {
 .overlay { cursor: grab; }
 .overlay.moving, .overlay.moving * { cursor: grabbing !important; }
 .overlay:is(.at-edge, .resizing) { --pull: ew-resize; }
-.overlay[data-edge="top"] { --pull: ns-resize; }
+.overlay:is([data-edge="top"], [data-edge="bottom"]) { --pull: ns-resize; }
 .overlay[data-edge="top-left"] { --pull: nwse-resize; }
 .overlay[data-edge="top-right"] { --pull: nesw-resize; }
 .overlay:is(.at-edge, .resizing), .overlay:is(.at-edge, .resizing) * { cursor: var(--pull) !important; }
 
-/* Marks the side and the top as something to pull. */
+/* Below the smallest height (min in main.js) the lyrics fade out, and are gone by the
+   point where letting go leaves only the player (hide). */
+.overlay.resizing[data-view="compact"] .lyrics { opacity: clamp(0, (100vh - 90px) / 40px, 1); }
+.overlay.resizing.reading .lyrics { opacity: clamp(0, (100vh - 145px) / 75px, 1); }
+
+/* Marks the side, and the edge that the lyrics open from, as something to pull. */
 .overlay[data-layout="compact"]::after,
-.overlay[data-view="compact"]::before {
+.overlay.can-pull::before {
   position: absolute;
   right: 4px;
   bottom: 23px;
@@ -176,11 +185,12 @@ body {
   transition: opacity 0.1s ease;
   pointer-events: none;
 }
-.overlay[data-view="compact"]::before { top: 4px; right: calc(50% - 12px); bottom: auto; width: 24px; height: 3px; }
+.overlay.can-pull::before { right: calc(50% - 12px); bottom: 4px; width: 24px; height: 3px; }
+.overlay.can-pull[data-layout="compact"]::before { top: 4px; bottom: auto; }
 .overlay[data-layout="compact"]:hover::after,
-.overlay[data-view="compact"]:hover::before { opacity: 0.4; }
+.overlay.can-pull:hover::before { opacity: 0.4; }
 .overlay[data-layout="compact"]:is([data-edge$="left"], [data-edge$="right"]):is(:hover, .resizing)::after,
-.overlay[data-view="compact"][data-edge^="top"]:is(:hover, .resizing)::before { opacity: 1; }
+.overlay.can-pull:is([data-edge^="top"], [data-edge="bottom"]):is(:hover, .resizing)::before { opacity: 1; }
 
 /* ---- header ---- */
 

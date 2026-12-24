@@ -189,15 +189,23 @@
   let press = null;
   let moving = false;
 
-  // The compact window can be resized by its sides, top and upper corners.
+  // The compact window can be resized by its sides, top and upper corners, the full one
+  // by its bottom. Pushing the lyrics in far enough hides them; pulling brings them back.
   const EDGE = 8;
   const CORNER = 18; // more than an edge, as much of it is rounded away
 
+  // Only where there are lyrics to pull: settings, messages and a song without any have
+  // a set height.
+  function canPull() {
+    return Boolean(trackKey) && !minimized && settingsEl.hidden && setupEl.hidden;
+  }
+
   function edgeAt(e) {
-    if (overlayEl.dataset.layout !== 'compact') return '';
-    // The bar and the settings have a set height.
+    if (overlayEl.dataset.layout !== 'compact') {
+      return canPull() && window.innerHeight - 1 - e.clientY < EDGE ? 'bottom' : '';
+    }
     const compact = overlayEl.dataset.view === 'compact';
-    const fromTop = compact ? e.clientY : Infinity;
+    const fromTop = canPull() ? e.clientY : Infinity;
     // Ghost's glass is narrower than the bar, so its sides are further in. The clear
     // strip beside it belongs to the edge, as it does around any window.
     const inset = compact && e.clientY < lyricsEl.offsetHeight ? lyricsEl.offsetLeft : 0;
@@ -240,9 +248,15 @@
     window.overlay.drag(true);
   });
 
+  function beingResized() {
+    return overlayEl.classList.contains('resizing');
+  }
+
   function stopMoving() {
     press = null;
     if (!moving) return;
+    // main.js answers with the height to keep; until then, stay as it was let go.
+    if (overlayEl.dataset.edge === 'bottom' && reading()) setFullHeight(window.innerHeight);
     window.overlay.drag(false);
     overlayEl.classList.remove('moving', 'resizing');
     setTimeout(function () { moving = false; }, 0); // after the click this release produces
@@ -254,6 +268,15 @@
   overlayEl.addEventListener('click', function (e) {
     if (moving) e.stopPropagation();
   }, true);
+
+  window.overlay.onLyricsPulled(function (hidden) {
+    if (!canPull() || hidden === lyricsHidden()) return;
+    overlayEl.dataset.align = hidden ? 'hidden' : shownAlign;
+    checkSetting('align');
+    saveSettings();
+    hideNotice();
+    applyLayout();
+  });
 
   // ---------- settings ----------
 
@@ -267,6 +290,8 @@
     size: ['medium', 'small', 'large'],
     align: ['left', 'center', 'hidden'] // hidden leaves only the player
   };
+
+  let shownAlign = 'left'; // where the lyrics were before they were hidden
 
   const LOOK = 2; // raise this when the defaults change enough to be worth showing
 
@@ -352,6 +377,12 @@
     }
   });
 
+  function checkSetting(name) {
+    settingsEl.querySelector(
+      'input[name="' + name + '"][value="' + overlayEl.dataset[name] + '"]'
+    ).checked = true;
+  }
+
   function loadSettings() {
     let saved = {};
     try {
@@ -364,16 +395,17 @@
     Object.keys(SETTINGS).forEach(function (name) {
       const known = SETTINGS[name];
       overlayEl.dataset[name] = known.includes(saved[name]) ? saved[name] : known[0];
-      settingsEl.querySelector(
-        'input[name="' + name + '"][value="' + overlayEl.dataset[name] + '"]'
-      ).checked = true;
+      checkSetting(name);
     });
+    const align = overlayEl.dataset.align === 'hidden' ? saved.shownAlign : overlayEl.dataset.align;
+    shownAlign = align === 'center' ? 'center' : 'left';
     setHue(Number.isFinite(saved.hue) ? saved.hue : 300);
     setOtherFont(typeof saved.otherFont === 'string' ? saved.otherFont : '');
   }
 
   function saveSettings() {
-    const all = { look: LOOK, hue: Number(hueEl.value), otherFont: otherFont };
+    if (overlayEl.dataset.align !== 'hidden') shownAlign = overlayEl.dataset.align;
+    const all = { look: LOOK, hue: Number(hueEl.value), otherFont: otherFont, shownAlign: shownAlign };
     Object.keys(SETTINGS).forEach(function (name) { all[name] = overlayEl.dataset[name]; });
     try {
       localStorage.setItem('overlay-settings', JSON.stringify(all));
@@ -690,7 +722,8 @@
 
   window.addEventListener('resize', wakeWave);
   window.addEventListener('resize', function () {
-    if (overlayEl.dataset.view === 'compact') recentre(); // room for more lines, or fewer
+    // Room for more lines, or fewer.
+    if (overlayEl.dataset.view === 'compact' || beingResized()) recentre();
   });
   // The middle of the lyrics is only known once the panel has finished growing.
   overlayEl.addEventListener('transitionend', function (e) {
@@ -704,6 +737,7 @@
     // Keeps every button in view. With one already showing, another appearing on
     // hover would push it out from under the pointer.
     overlayEl.classList.toggle('all-buttons', !trackKey || clickThrough || !settingsEl.hidden);
+    overlayEl.classList.toggle('can-pull', canPull());
     if (trackKey) {
       const label = isPlaying ? 'Pause' : 'Play';
       if (playBtn.title !== label) {
@@ -1061,7 +1095,7 @@
     const line = lyricsLines[Math.max(0, index)];
     lyricsEl.scrollTo({
       top: line.offsetTop - lyricsEl.offsetTop - (lyricsEl.clientHeight - line.offsetHeight) * 0.42,
-      behavior: reducedMotion.matches ? 'auto' : 'smooth'
+      behavior: reducedMotion.matches || beingResized() ? 'auto' : 'smooth'
     });
   }
 
@@ -1272,11 +1306,27 @@
 
   let minimized = true;
   let shrinkTimer = null;
+  let shownSize = 'bar';
 
   // Without a song there may be a message to read, so nothing is hidden then.
   function lyricsHidden() {
     return overlayEl.dataset.align === 'hidden' && Boolean(trackKey);
   }
+
+  // The full layout with a song's lyrics, at the height chosen by dragging. Settings and
+  // messages always get the usual one.
+  function reading() {
+    return overlayEl.dataset.layout === 'full' && overlayEl.dataset.view === 'full' && canPull();
+  }
+
+  function setFullHeight(height) {
+    heights.lyrics = height;
+    overlayEl.style.setProperty('--full-height', height + 'px');
+  }
+
+  const heights = { full: 420, player: 126, bar: 70 }; // as in styles.css
+  setFullHeight(window.env.FULL_HEIGHT);
+  window.overlay.onFullHeightChanged(setFullHeight);
 
   function setMinimized(value) {
     minimized = value;
@@ -1294,14 +1344,17 @@
       else if (compact && trackKey) view = 'compact';
     }
 
+    const size = !compact && view === 'full' && canPull() ? 'lyrics' : view;
     clearTimeout(shrinkTimer);
-    const growing = view === 'full' || (view === 'player' && overlayEl.dataset.view === 'bar');
-    if (!compact && !growing) {
+    const growing = heights[size] > heights[shownSize] || (size === 'full' && shownSize !== 'lyrics');
+    shownSize = size;
+    overlayEl.classList.toggle('reading', size === 'lyrics');
+    if (!compact && !growing && !beingResized()) {
       shrinkTimer = setTimeout(function () {
-        window.overlay.setLayout(view, compact);
+        window.overlay.setLayout(size, compact);
       }, 210); // after the CSS height transition
     } else {
-      window.overlay.setLayout(view, compact);
+      window.overlay.setLayout(size, compact);
     }
 
     if (view === overlayEl.dataset.view) return paintStatus();

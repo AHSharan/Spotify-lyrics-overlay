@@ -12,11 +12,16 @@ const IS_MAC = process.platform === 'darwin';
 const WINDOW_DEFAULTS = { width: 280, height: 420 };
 
 // Sizes per view; styles.css uses the same numbers. In the compact layout the
-// bar sits at the bottom and everything else opens upwards from it.
-const HEIGHTS = { full: WINDOW_DEFAULTS.height, compact: 200, player: 126, bar: 70 };
-// The compact window can be dragged by its sides and top, within these limits.
+// bar sits at the bottom and everything else opens upwards from it. "lyrics" is the
+// full layout showing a song; "full" is settings and messages, which need all of it.
+const HEIGHTS = { full: WINDOW_DEFAULTS.height, lyrics: WINDOW_DEFAULTS.height, compact: 200, player: 126, bar: 70 };
+// The compact window can be dragged by its sides, and the lyrics of both layouts by
+// their far edge, within these limits. Pushed in as far as "hide", the lyrics go away
+// and leave the player; pulled out to "show", they are back. The gap between the two
+// stops them flickering. styles.css fades the lyrics between "min" and "hide".
 const COMPACT_WIDTH = { min: 340, initial: 420, max: 900 };
-const COMPACT_HEIGHT = { min: 130, initial: HEIGHTS.compact, max: 600 };
+const COMPACT_HEIGHT = { hide: 90, show: 110, min: 130, initial: HEIGHTS.compact, max: 600 };
+const FULL_HEIGHT = { hide: 145, show: 165, min: 220, initial: HEIGHTS.lyrics, max: 800 };
 
 let mainWindow = null;
 let httpServer = null;
@@ -35,16 +40,24 @@ let wanted = null; // where it was before its screen went away, to go back to
 let layout = { view: 'full', compact: false };
 let compactWidth = COMPACT_WIDTH.initial;
 let compactHeight = COMPACT_HEIGHT.initial;
+let fullHeight = FULL_HEIGHT.initial;
+let pulled = null; // the height the lyrics are held at while their edge is being dragged
 
 function windowWidth() {
   return layout.compact ? compactWidth : WINDOW_DEFAULTS.width;
 }
 
+function showsLyrics() {
+  return layout.view === 'compact' || layout.view === 'lyrics';
+}
+
 function windowHeight() {
-  if (layout.view !== 'compact') return HEIGHTS[layout.view];
+  if (!showsLyrics()) return HEIGHTS[layout.view];
+  if (pulled !== null) return pulled;
   // A height chosen on a big screen may not fit the one it is on now.
   const at = bar || (mainWindow ? mainWindow.getBounds() : { x: 0, y: 0 });
-  return Math.min(compactHeight, screen.getDisplayNearestPoint({ x: at.x, y: at.y }).bounds.height);
+  const chosen = layout.compact ? compactHeight : fullHeight;
+  return Math.min(chosen, screen.getDisplayNearestPoint({ x: at.x, y: at.y }).bounds.height);
 }
 
 function within(limits, size) {
@@ -76,6 +89,7 @@ function loadWindowPosition() {
   layout.compact = Boolean(saved.compact);
   if (Number.isFinite(saved.width)) compactWidth = within(COMPACT_WIDTH, saved.width);
   if (Number.isFinite(saved.height)) compactHeight = within(COMPACT_HEIGHT, saved.height);
+  if (Number.isFinite(saved.fullHeight)) fullHeight = within(FULL_HEIGHT, saved.fullHeight);
   if (onScreen) bar = { x: saved.x, y: saved.y };
 }
 
@@ -86,7 +100,14 @@ function saveWindowPosition() {
     fs.mkdirSync(path.dirname(windowStateFile()), { recursive: true });
     fs.writeFileSync(
       windowStateFile(),
-      JSON.stringify({ x: at.x, y: at.y, compact: layout.compact, width: compactWidth, height: compactHeight }),
+      JSON.stringify({
+        x: at.x,
+        y: at.y,
+        compact: layout.compact,
+        width: compactWidth,
+        height: compactHeight,
+        fullHeight: fullHeight
+      }),
       'utf8'
     );
   } catch (e) {
@@ -177,7 +198,7 @@ function createWindow(port) {
       frame: false,
       transparent: true,
       alwaysOnTop: true,
-      // Windows would let any edge be dragged, cutting the panel off. Compact mode
+      // Windows would let any edge be dragged, cutting the panel off. The overlay
       // has its own resizing, which the page follows; see startResize.
       resizable: false,
       minimizable: false,
@@ -188,7 +209,7 @@ function createWindow(port) {
         nodeIntegration: false,
         contextIsolation: true,
         preload: path.join(__dirname, 'preload.js'),
-        additionalArguments: ['--api-port=' + port]
+        additionalArguments: ['--api-port=' + port, '--full-height=' + fullHeight]
       }
     })
   );
@@ -287,12 +308,15 @@ function startDrag() {
   }, 10);
 }
 
-// Follows the cursor with the held edge or corner of the compact window; the
-// opposite one stays put. The player is at the bottom, so there is no bottom edge.
-const EDGES = ['left', 'right', 'top', 'top-left', 'top-right'];
+// Follows the cursor with the held edge or corner; the opposite one stays put. In
+// compact the player is at the bottom, so the lyrics are pulled by the top. In the full
+// layout they are below it, and the bottom edge is the only one that moves.
+const EDGES = ['left', 'right', 'top', 'top-left', 'top-right', 'bottom'];
+let startedHidden = false;
+let hiding = false; // what the page was last told
 
 function startResize(edge) {
-  if (!mainWindow || mainWindow.isDestroyed() || !layout.compact) return;
+  if (!mainWindow || mainWindow.isDestroyed() || layout.compact === (edge === 'bottom')) return;
   endDrag();
   const from = screen.getCursorScreenPoint();
   const b = mainWindow.getBounds();
@@ -300,25 +324,55 @@ function startResize(edge) {
   const startHeight = windowHeight();
   const right = b.x + startWidth;
   const bottom = b.y + startHeight;
-  const area = screen.getDisplayMatching(b).workArea; // whichever screen the cursor wanders onto
-  const sideways = edge !== 'top';
-  const upwards = edge.startsWith('top') && layout.view === 'compact';
+  const on = screen.getDisplayMatching(b); // whichever screen the cursor wanders onto
+  const area = on.workArea;
+  const floor = on.bounds.y + on.bounds.height;
+  const sideways = layout.compact && edge !== 'top';
+  const upright = /^(top|bottom)/.test(edge) && layout.view !== 'full';
+  const limits = layout.compact ? COMPACT_HEIGHT : FULL_HEIGHT;
+  const room = Math.max(limits.min, layout.compact ? bottom - area.y : floor - b.y);
+  startedHidden = hiding = !showsLyrics();
   resizing = true;
+  let last = '';
 
   dragTimer = setInterval(function () {
     const p = screen.getCursorScreenPoint();
     const fromLeft = edge.endsWith('left');
     const moved = fromLeft ? from.x - p.x : p.x - from.x;
     const width = sideways ? Math.min(within(COMPACT_WIDTH, startWidth + moved), area.width) : startWidth;
-    const room = Math.max(COMPACT_HEIGHT.min, bottom - area.y);
-    const height = upwards ? Math.min(within(COMPACT_HEIGHT, startHeight + from.y - p.y), room) : startHeight;
-    if (width === compactWidth && height === windowHeight()) return;
+    const reach = startHeight + (layout.compact ? from.y - p.y : p.y - from.y);
+    if (width === compactWidth && pulled === null && (!upright || reach === startHeight)) return;
     compactWidth = width;
-    if (upwards) compactHeight = height;
+    if (upright) {
+      pulled = Math.round(Math.max(limits.hide, Math.min(reach, limits.max, room)));
+      // The page hides or shows them, as if it was picked in settings, and answers
+      // with the view it changed to.
+      if (hiding ? reach > limits.show : reach < limits.hide) {
+        hiding = !hiding;
+        mainWindow.webContents.send('lyrics-pulled', hiding);
+      }
+    }
+    const height = windowHeight();
+    if (last === width + 'x' + height) return;
+    last = width + 'x' + height;
     const x = fromLeft ? right - width : b.x;
-    bar = { x: x, y: bottom - HEIGHTS.bar };
-    mainWindow.setBounds({ x: x, y: bottom - height, width: width, height: height });
+    bar = { x: x, y: layout.compact ? bottom - HEIGHTS.bar : b.y };
+    const y = layout.compact ? bottom - height : Math.min(b.y, floor - height);
+    mainWindow.setBounds({ x: x, y: y, width: width, height: height });
   }, 10);
+}
+
+// Decides the height to keep once the edge is let go. Lyrics that were hidden keep the
+// one they had, and so do lyrics that a short pull brought back: they open all the way.
+function settleHeight() {
+  if (pulled === null) return;
+  const limits = layout.compact ? COMPACT_HEIGHT : FULL_HEIGHT;
+  if (!hiding && !(startedHidden && pulled < limits.min)) {
+    if (layout.compact) compactHeight = within(limits, pulled);
+    else fullHeight = within(limits, pulled);
+  }
+  pulled = null;
+  mainWindow.webContents.send('full-height-changed', fullHeight);
 }
 
 function endDrag() {
@@ -328,6 +382,7 @@ function endDrag() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
 
   barPosition(); // a press that never moved leaves nothing to follow
+  settleHeight();
 
   const d = (resizing
     ? screen.getDisplayMatching(mainWindow.getBounds())
@@ -335,7 +390,9 @@ function endDrag() {
   resizing = false;
   bar = fitBar(bar, d);
   wanted = null;
-  mainWindow.setBounds(boundsFor(bar));
+  // Told to hide a moment ago, the page is about to answer with the smaller size.
+  if (!(hiding && showsLyrics())) mainWindow.setBounds(boundsFor(bar));
+  hiding = false;
   saveWindowPosition();
 }
 

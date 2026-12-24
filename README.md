@@ -96,7 +96,8 @@ connected.
 | Scroll the lyrics | Read ahead; they return to the song after 4 seconds |
 | Click the cover | Open the song in Spotify |
 | Drag the progress bar | Jump anywhere in the song |
-| Drag the sides or top in Compact | Change its width and height |
+| Drag the bottom edge in Full, or the top edge in Compact | Change the height of the lyrics. Push it all the way in to hide them, pull it back out to show them |
+| Drag the sides in Compact | Change its width |
 | Drag anywhere else | Move the window |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>, or <kbd>⌘</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> on a Mac | Let clicks pass through, or stop that. The lock button stops it too |
 
@@ -109,7 +110,7 @@ Point at the overlay to see its buttons. The sliders button opens the settings:
 | Background | **Solid**, **Sheer** or **Ghost**, which puts the lyrics on clear glass beside a solid player |
 | Font | **Sans**, **Serif**, **Mono**, **Hand**, or **Other**: any font on your computer |
 | Text size | **S**, **M** or **L** |
-| Lyrics | **Left**, **Center**, or **Hide** to keep only the player |
+| Lyrics | **Left**, **Center**, or **Hide** to keep only the player. Dragging their edge all the way in does the same |
 
 ## Known limitations
 
