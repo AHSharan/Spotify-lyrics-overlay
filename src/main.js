@@ -36,6 +36,7 @@ function windowStateFile() {
 // What is remembered is where the bar is, not the window: the window changes size
 // around the bar, so its own corner moves.
 let bar = null; // { x, y }, or null until it is next needed
+let firstRun = false; // nothing was saved here before
 let wanted = null; // where it was before its screen went away, to go back to
 let layout = { view: 'full', compact: false };
 let compactWidth = COMPACT_WIDTH.initial;
@@ -69,6 +70,7 @@ function loadWindowPosition() {
   try {
     saved = JSON.parse(fs.readFileSync(windowStateFile(), 'utf8'));
   } catch (e) {
+    firstRun = e.code === 'ENOENT';
     return;
   }
 
@@ -209,7 +211,7 @@ function createWindow(port) {
         nodeIntegration: false,
         contextIsolation: true,
         preload: path.join(__dirname, 'preload.js'),
-        additionalArguments: ['--api-port=' + port, '--full-height=' + fullHeight]
+        additionalArguments: ['--api-port=' + port, '--full-height=' + fullHeight, '--first-run=' + firstRun]
       }
     })
   );

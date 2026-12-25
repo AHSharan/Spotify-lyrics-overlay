@@ -15,7 +15,7 @@ Free and open source. No account needed, no ads, no tracking. The Mac version is
 </p>
 
 - **Lyrics on glass.** The player stays solid and the lyrics float on clear glass, so you
-  still see what is behind them. Set **Background** to **Ghost** for this look.
+  still see what is behind them. Want it all solid? That is one click in the settings.
 - **Matches the album.** The colours come from the cover and change with every song. Or
   pick your own colour and any font on your computer.
 - **Follows the song.** The lyrics move line by line. Click a line to jump there.
@@ -112,7 +112,7 @@ Point at the overlay to see its buttons. The sliders button opens the settings:
 | --- | --- |
 | Layout | **Full**, or **Compact**: a card with the lyrics above the player |
 | Theme | **Album** (the colours of the cover), **Dark**, **Light**, or a **Color** you pick |
-| Background | **Solid**, **Sheer** or **Ghost**, which puts the lyrics on clear glass beside a solid player |
+| Background | **Solid**, **Sheer** or **Ghost**, the starting look, which puts the lyrics on clear glass beside a solid player |
 | Font | **Sans**, **Serif**, **Mono**, **Hand**, or **Other**: any font on your computer |
 | Text size | **S**, **M** or **L** |
 | Lyrics | **Left**, **Center**, or **Hide** to keep only the player. Dragging their edge all the way in does the same |

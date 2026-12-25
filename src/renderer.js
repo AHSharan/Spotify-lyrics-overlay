@@ -285,7 +285,7 @@
   const SETTINGS = {
     layout: ['full', 'compact'],
     theme: ['album', 'dark', 'light', 'custom'],
-    opacity: ['solid', 'translucent', 'ghost'],
+    opacity: ['ghost', 'solid', 'translucent'],
     font: ['sans', 'serif', 'mono', 'hand', 'other'],
     size: ['medium', 'small', 'large'],
     align: ['left', 'center', 'hidden'] // hidden leaves only the player
@@ -392,6 +392,9 @@
     } catch (e) {
       /* unreadable or blocked storage: use the defaults */
     }
+    // Ghost is only the start for new people. It used to be Solid, and whoever has been
+    // using the overlay without ever choosing keeps that.
+    if (!saved.opacity && !window.env.FIRST_RUN) saved.opacity = 'solid';
     Object.keys(SETTINGS).forEach(function (name) {
       const known = SETTINGS[name];
       overlayEl.dataset[name] = known.includes(saved[name]) ? saved[name] : known[0];
@@ -401,6 +404,7 @@
     shownAlign = align === 'center' ? 'center' : 'left';
     setHue(Number.isFinite(saved.hue) ? saved.hue : 300);
     setOtherFont(typeof saved.otherFont === 'string' ? saved.otherFont : '');
+    saveSettings(); // so a later start does not decide again
   }
 
   function saveSettings() {

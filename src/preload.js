@@ -13,6 +13,7 @@ function argument(name, fallback) {
 contextBridge.exposeInMainWorld('env', {
   API_ORIGIN: 'http://127.0.0.1:' + argument('api-port', '8888'),
   FULL_HEIGHT: Number(argument('full-height', '420')),
+  FIRST_RUN: argument('first-run', 'false') === 'true',
   IS_MAC: process.platform === 'darwin'
 });
 
