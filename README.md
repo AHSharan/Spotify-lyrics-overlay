@@ -10,19 +10,24 @@ or anything else.
 
 Free and open source. No account needed, no ads, no tracking. The Mac version is in beta.
 
-![The overlay on top of a code editor: the lyrics follow the song, a clicked line jumps there, the card is dragged taller, and it turns from orange to purple to teal with each new album cover](docs/demo.gif)
+<p align="center">
+  <img src="docs/demo.gif" width="420" alt="Lyrics on a pane of clear glass under a solid player. The overlay floats over code, a web page and a game, a clicked line jumps there, the card is dragged around, its colours turn from orange to purple to green with each album cover, and the lyrics are hidden to leave only the player">
+</p>
 
+- **Lyrics on glass.** The player stays solid and the lyrics float on clear glass, so you
+  still see what is behind them. Set **Background** to **Ghost** for this look.
 - **Matches the album.** The colours come from the cover and change with every song. Or
-  pick your own colour, a glass background and any font on your computer.
+  pick your own colour and any font on your computer.
 - **Follows the song.** The lyrics move line by line. Click a line to jump there.
-- **Stays out of the way.** Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>
+- **Stays out of the way.** Drag the edge of the lyrics shut to keep only the player.
+  Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>
   (<kbd>⌘</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> on a Mac) and clicks go to the window
   underneath.
 - **Easy to change.** Plain JavaScript and Electron, no framework.
 
-| Album colours | Glass | Your own font and colour |
+| Glass | Album colours | Your own font and colour |
 | --- | --- | --- |
-| ![The full window in purple, from a purple album cover](docs/full.png) | ![The compact card with a solid player, and the lyrics on clear glass above it](docs/glass.png) | ![A green window with handwritten lyrics](docs/own.png) |
+| ![The compact card with a solid player, and the lyrics on clear glass above it](docs/glass.png) | ![The full window in purple, from a purple album cover](docs/full.png) | ![A green window with handwritten lyrics](docs/own.png) |
 
 ## Install
 
